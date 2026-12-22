@@ -252,8 +252,7 @@ def blank_id_cell_csv(tmp_path: Path) -> str:
     """A feature table whose id column contains ONE blank cell.
 
     That single blank is enough for pandas to infer ``float64`` for the whole
-    column, so the surviving integer ids read back as ``1.0`` / ``2.0`` while
-    the interaction axis carries ``"1"`` / ``"2"``.
+    column, which the id coercion has to undo.
     """
     p = tmp_path / "items_blank_id.csv"
     p.write_text("item_id,genre\n1,action\n2,drama\n,comedy\n")
@@ -270,23 +269,27 @@ def _int_id_features(path: str, **source_extra: object) -> FeaturesConfig:
     )
 
 
-def test_zero_overlap_from_blank_cell_dtype_coercion_raises(
+def test_blank_id_cell_does_not_change_the_surviving_ids(
     blank_id_cell_csv: str,
 ) -> None:
-    """A blank id cell must not silently train an all-bias (feature-less) model.
-
-    One blank cell makes pandas infer float64 for the id column, so ids become
-    "1.0" while the interaction axis has "1". Overlap is empty, every item
-    encodes to the bias column only, and training used to COMPLETE and sign an
-    artifact whose header advertises `features` for what is really plain iALS.
-    The null-id handling in _fetch_side does fire for the blank row, but the
-    dtype damage to the SURVIVING rows is already done before it runs.
-    """
+    """The widening to float64 is undone, so the table still joins."""
     t = load_feature_tables(
         _int_id_features(blank_id_cell_csv), recipe_name="r", run_id="run"
     )
-    # Precondition: the table itself loaded fine -- the damage is invisible
-    # until the ids meet the interaction axis.
+    assert list(t.item_df.index) == ["1", "2"]
+
+
+def test_zero_overlap_from_id_format_mismatch_raises(tmp_path: Path) -> None:
+    """An id format mismatch must not silently train an all-bias model.
+
+    The table really stores ``1.0`` while the interaction axis has ``1``.
+    Overlap is empty, every item encodes to the bias column only, and training
+    used to COMPLETE and sign an artifact whose header advertises `features`
+    for what is really plain iALS.
+    """
+    p = tmp_path / "items_float_id.csv"
+    p.write_text("item_id,genre\n1.0,action\n2.0,drama\n")
+    t = load_feature_tables(_int_id_features(str(p)), recipe_name="r", run_id="run")
     assert list(t.item_df.index) == ["1.0", "2.0"]
 
     with pytest.raises(TrainingError) as exc_info:
@@ -339,7 +342,7 @@ def test_zero_overlap_names_the_user_side(tmp_path: Path) -> None:
     """The message must name the offending SIDE -- a user-side mismatch must
     not report itself as an item-side one."""
     p = tmp_path / "users.csv"
-    p.write_text("user_id,country\n1,jp\n2,us\n,fr\n")
+    p.write_text("user_id,country\n1.0,jp\n2.0,us\n")
     cfg = FeaturesConfig(
         user=FeatureSideConfig(
             source={"type": "csv", "path": str(p)},

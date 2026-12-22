@@ -42,9 +42,9 @@ A feature table whose ids do not match the interaction axis is the one
 feature-aware failure that is otherwise SILENT: every entity encodes to the
 bias column alone, training completes, and the signed artifact's header
 advertises ``features`` for what is really plain iALS. Two independent causes
-converge on that same outcome -- an id dtype/format mismatch (a single blank
-cell makes pandas infer ``float64``, so ``1`` reads back as ``1.0`` while the
-interaction axis carries ``"1"``), and a wrong-but-existing ``id_column``,
+converge on that same outcome -- an id dtype/format mismatch (one side stores
+``1.0`` while the interaction axis carries ``"1"``), and a wrong-but-existing
+``id_column``,
 which sails through ``_fetch_side``'s presence check.
 
 ``_check_axis_coverage`` catches both, because it keys off the observable
@@ -55,14 +55,11 @@ being encoded. It necessarily runs in ``encode_for_axis`` and not in
 yet at fetch time. ``encode_for_axis`` is the first point where both sides
 are known.
 
-Coercing the id column defensively at fetch time was considered and rejected
-as the primary fix. By the time ``_fetch_side`` sees the frame, ``pd.read_csv``
-has already inferred ``float64``, and the original text is unrecoverable: a
-column reading ``1.0`` is indistinguishable from one whose ids are literally
-``"1.0"``, so "reformat integral floats as ints" would silently REWRITE ids on
-a catalog that legitimately uses that form -- trading a detectable failure for
-a quiet corruption. It also would not catch the wrong-``id_column`` case at
-all. Reading the id column as a string at the SOURCE is the real remedy, and
+``recotem._ids.ids_to_str`` undoes one cause: a blank cell widening an integer
+column to ``float64``.  A column with no blank that reads ``1.0`` is left alone,
+because a catalog may legitimately use that form, and neither case helps with a
+wrong ``id_column``. Reading the id column as a string at the SOURCE is the
+remedy for what remains, and
 it is what the error message points the operator to -- but the mechanism is
 source-specific (``dtype: {id: str}`` exists only on ``csv``; ``bigquery`` /
 ``sql`` need a ``CAST(... AS STRING)`` in the query, and ``parquet`` a schema
@@ -87,6 +84,7 @@ from recotem._features import (
     encode,
     spec_is_live,
 )
+from recotem._ids import ids_to_str
 from recotem.datasource.base import FetchContext
 from recotem.datasource.registry import get_source_class
 from recotem.recipe.models import FeaturesConfig, FeatureSideConfig
@@ -202,12 +200,15 @@ def _fetch_side(
 
     frame = df.copy()
 
-    # Detect null/empty id BEFORE str-coercion (mirrors metadata/loader.py)
+    # Detect null/empty id on the raw column (mirrors metadata/loader.py)
     # so that an entity literally named the string "nan" is preserved as a
     # real id rather than mistaken for a missing one.
     null_mask = frame[side.id_column].isna() | (
         frame[side.id_column].astype(str).str.strip() == ""
     )
+    # Same coercion as the interaction ids, so the two still join.  Before the
+    # null rows go, which is what ``ids_to_str`` reads.
+    frame[side.id_column] = ids_to_str(frame[side.id_column])
     null_count = int(null_mask.sum())
     if null_count:
         logger.warning(
@@ -217,9 +218,6 @@ def _fetch_side(
         )
         frame = frame[~null_mask]
 
-    # Coerce to plain Python str (numpy object dtype), matching pipeline.py's
-    # id-coercion convention -- avoids ArrowStringArray (pandas 2.x default).
-    frame[side.id_column] = frame[side.id_column].astype(str).astype(object)
     duplicate_count = int(frame[side.id_column].duplicated(keep="first").sum())
     if duplicate_count:
         logger.warning(
@@ -393,8 +391,8 @@ def _check_axis_coverage(
             f"artifact advertising features for what is really plain iALS. "
             f"feature-table ids look like {_id_sample(df.index)}; interaction "
             f"ids look like {_id_sample(index_order)}. Usual causes: an id "
-            f"dtype mismatch (one blank cell makes pandas read an integer id "
-            f"column as float, turning 1 into 1.0), or a "
+            f"dtype mismatch (for example 1 on one side and 1.0 on the "
+            f"other), or a "
             f"features.{which}.id_column naming the wrong column. The remedy is "
             f"to ensure the id column is read as a string at the SOURCE; the "
             f"exact mechanism is source-specific (csv, bigquery, sql, and "

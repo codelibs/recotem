@@ -29,6 +29,7 @@ from irspack.utils import df_to_sparse
 
 from recotem._exit_codes import _map_exception_to_exit  # shared with cli.py
 from recotem._features import FEATURE_STATE_VERSION, state_descriptor
+from recotem._ids import ids_to_str
 from recotem._recipe_hash import (
     compute_recipe_hash,
     json_default_for_hash,
@@ -1221,19 +1222,19 @@ def _cleanse(
 
     drop_count = 0
 
-    # 1. Drop null user_id / item_id.
+    # 1. String-coerce ids.  Before the null rows go: ``ids_to_str`` needs them
+    # to tell a widened integer column from a real float one.
+    df = df.copy()
+    df[user_col] = ids_to_str(df[user_col])
+    df[item_col] = ids_to_str(df[item_col])
+
+    # 2. Drop null user_id / item_id.
     if cfg.drop_null_ids:
         before = len(df)
         df = df.dropna(subset=[user_col, item_col])
         drop_count += before - len(df)
 
-    # 2. String-coerce ids.
     df = df.copy()
-    # Coerce IDs to plain Python strings (numpy object dtype) so that downstream
-    # irspack code paths that pass through numpy.shuffle do not encounter
-    # ArrowStringArray (pandas 2.x default) which numpy cannot shuffle.
-    df[user_col] = df[user_col].astype(str).astype(object)
-    df[item_col] = df[item_col].astype(str).astype(object)
 
     # 3. Parse time column if present.
     if time_col is not None and time_col in df.columns:

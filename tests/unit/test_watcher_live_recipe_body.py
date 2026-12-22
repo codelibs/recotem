@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import structlog.testing
 
 from recotem.artifact.signing import KeyRing
@@ -494,3 +495,73 @@ def test_sidecar_suppression_clears_when_the_recipe_yaml_is_reparsed(
         "control: and the call after it must answer False -- the True above is "
         "a change signal, not an unconditional yes"
     )
+
+
+# ---------------------------------------------------------------------------
+# Two files, one name
+# ---------------------------------------------------------------------------
+
+
+def _duplicate_setup(tmp_path: Path):
+    """A watcher that has already scanned ``demo.yaml`` once."""
+    original = tmp_path / "original.recotem"
+    copy_out = tmp_path / "copy.recotem"
+    watcher, _registry, states, yaml_path = _build_watcher(
+        tmp_path, _recipe_text(output_path=original), original
+    )
+    watcher._scan_recipes_dir()
+    return watcher, states, yaml_path, original, copy_out
+
+
+# ``demo-old.yaml`` sorts before ``demo.yaml``, ``demo_copy.yaml`` after it.
+@pytest.mark.parametrize("copy_name", ["demo-old.yaml", "demo_copy.yaml"])
+def test_a_copy_with_the_same_name_does_not_take_over_a_served_recipe(
+    tmp_path: Path, copy_name: str
+) -> None:
+    watcher, states, yaml_path, original, copy_out = _duplicate_setup(tmp_path)
+    (yaml_path.parent / copy_name).write_text(_recipe_text(output_path=copy_out))
+
+    with structlog.testing.capture_logs() as logs:
+        watcher._scan_recipes_dir()
+        watcher._scan_recipes_dir()
+
+    assert states["demo"].artifact_path == str(original)
+    assert states["demo"].recipe.output.path == str(original)
+    skipped = [e for e in logs if e["event"] == "recipe_duplicate_name_skipped"]
+    assert [e["file"] for e in skipped] == [copy_name]
+
+
+def test_a_broken_owner_file_does_not_hand_its_name_to_a_copy(tmp_path: Path) -> None:
+    watcher, states, yaml_path, original, copy_out = _duplicate_setup(tmp_path)
+    (yaml_path.parent / "demo-old.yaml").write_text(_recipe_text(output_path=copy_out))
+    _rewrite(yaml_path, "name: [\n")
+
+    watcher._scan_recipes_dir()
+
+    assert states["demo"].artifact_path == str(original)
+
+
+def test_the_copy_takes_over_once_the_owner_file_is_removed(tmp_path: Path) -> None:
+    watcher, states, yaml_path, _original, copy_out = _duplicate_setup(tmp_path)
+    (yaml_path.parent / "demo_copy.yaml").write_text(_recipe_text(output_path=copy_out))
+    watcher._scan_recipes_dir()
+    yaml_path.unlink()
+
+    watcher._scan_recipes_dir()
+
+    assert states["demo"].artifact_path == str(copy_out)
+
+
+def test_the_first_file_wins_when_both_exist_at_the_first_scan(tmp_path: Path) -> None:
+    """The same rule ``load_recipes_directory_lenient`` applies at startup."""
+    original = tmp_path / "original.recotem"
+    watcher, _registry, states, yaml_path = _build_watcher(
+        tmp_path, _recipe_text(output_path=original), original
+    )
+    (yaml_path.parent / "demo_copy.yaml").write_text(
+        _recipe_text(output_path=tmp_path / "copy.recotem")
+    )
+
+    watcher._scan_recipes_dir()
+
+    assert states["demo"].artifact_path == str(original)

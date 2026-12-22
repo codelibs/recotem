@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+import structlog.testing
 
 from recotem._ids import ids_to_str
 from recotem.metadata.loader import load_item_metadata
@@ -37,6 +38,16 @@ def test_ids_to_str(values: pd.Series, expected: list[str]) -> None:
 
     # pandas 3 keeps a missing value missing through ``astype(str)``.
     assert [v if isinstance(v, str) else None for v in result] == expected
+
+
+def test_a_rewrite_is_logged_and_an_untouched_column_is_not() -> None:
+    with structlog.testing.capture_logs() as logs:
+        ids_to_str(pd.Series([1.0, None], name="user_id"))
+        ids_to_str(pd.Series([1.0, 2.0], name="item_id"))
+
+    assert [(e["event"], e["column"]) for e in logs] == [
+        ("id_column_rewritten_as_integers", "user_id")
+    ]
 
 
 def test_cleanse_keeps_integer_ids_when_a_null_row_is_dropped() -> None:

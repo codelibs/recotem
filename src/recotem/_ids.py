@@ -2,7 +2,9 @@
 
 pandas loads an integer column that holds a null as float64, so a plain
 ``astype(str)`` turns every id into ``"1.0"``.  Only a column that holds a null
-is rewritten: without one, ``1.0`` is what the source really contains.
+is rewritten, since only that can have been widened.  A source that really
+stores ``1.0`` and also holds a null cannot be told apart and is rewritten too,
+so every rewrite is logged.
 """
 
 from __future__ import annotations
@@ -43,4 +45,5 @@ def ids_to_str(ids: pd.Series) -> pd.Series:
         )
         return out
     out[present] = values.astype("int64").astype(str)
+    logger.warning("id_column_rewritten_as_integers", column=ids.name)
     return out

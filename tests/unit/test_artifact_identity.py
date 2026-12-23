@@ -139,6 +139,7 @@ def _startup_load(tmp_path: Path, make_artifact, key_ring, header: dict, name: s
         name=name,
         output=types.SimpleNamespace(path=str(path)),
         item_metadata=None,
+        on_unknown_user=None,
     )
     return _try_load_artifact(recipe, key_ring, ServeConfig())
 

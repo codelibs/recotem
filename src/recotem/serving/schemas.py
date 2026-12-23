@@ -312,6 +312,19 @@ class ErrorDetail(BaseModel):
     ]
 
 
+# Present only when the items are not personalised.  The routes serialise with
+# ``response_model_exclude_unset`` so an unset value is omitted, not null.
+_Fallback = Annotated[
+    Literal["popular"] | None,
+    Field(
+        description=(
+            "Set to 'popular' when the user was unknown and the recipe's "
+            "on_unknown_user supplied the most popular items. Absent otherwise."
+        )
+    ),
+]
+
+
 class RecommendResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -323,6 +336,7 @@ class RecommendResponse(BaseModel):
     items: Annotated[
         list[RecommendItem], Field(description="Recommended items in ranked order")
     ]
+    fallback: _Fallback = None
 
 
 class BatchResultOk(BaseModel):
@@ -336,6 +350,7 @@ class BatchResultOk(BaseModel):
     items: Annotated[
         list[RecommendItem], Field(description="Recommended items in ranked order")
     ]
+    fallback: _Fallback = None
 
 
 class BatchResultErr(BaseModel):

@@ -214,6 +214,8 @@ class IDMappedRecommender:
     # class attribute at all and would not work.
     item_feature_state: dict | None = None
     user_feature_state: dict | None = None
+    # Distinct users per item, derived on first use and never persisted.
+    _item_user_counts: np.ndarray | None = None
 
     def __init__(
         self,
@@ -241,6 +243,7 @@ class IDMappedRecommender:
     def __getstate__(self) -> dict:
         state = dict(self.__dict__)
         state.pop("_mapper", None)
+        state.pop("_item_user_counts", None)
         return state
 
     def __setstate__(self, state: dict) -> None:
@@ -280,6 +283,20 @@ class IDMappedRecommender:
             self.recommender,
             uid,
             cutoff=cutoff,
+        )
+
+    def get_popular_items(self, cutoff: int = 20) -> list[tuple[str, float]]:
+        """Return the *cutoff* items seen by the most distinct users.
+
+        The score is that user count, read from the training matrix every
+        irspack recommender keeps (one stored entry per user-item pair).
+        """
+        if self._item_user_counts is None:
+            self._item_user_counts = self.recommender.X_train_all.getnnz(axis=0).astype(
+                np.float64
+            )
+        return self._mapper.score_to_recommended_items(
+            self._item_user_counts, cutoff=cutoff
         )
 
     def _require_capability(self, ok: bool, *, missing: str) -> None:

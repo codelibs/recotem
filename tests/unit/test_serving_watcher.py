@@ -1850,6 +1850,41 @@ def test_scan_dir_failure_also_bumps_watcher_scan_failure_counter(
     )
 
 
+@pytest.mark.parametrize("earlier_error", [None, "read failed: bad bytes"])
+def test_scan_dir_failure_error_is_retracted_once_the_dir_is_readable(
+    tmp_path: Path, earlier_error: str | None
+) -> None:
+    """Recovery needs no new artifact, and keeps what the scan error covered."""
+    from unittest.mock import patch
+
+    recipes_dir = tmp_path / "recipes"
+    recipes_dir.mkdir()
+    _write_recipe_yaml(recipes_dir, "test", tmp_path / "model.recotem")
+    registry = ModelRegistry()
+    watcher = ArtifactWatcher(
+        registry=registry,
+        recipes_dir=recipes_dir,
+        serve_config=_make_serve_config(),
+        key_ring=KeyRing(f"active:{ACTIVE_KEY_HEX}"),
+    )
+
+    try:
+        watcher._scan_recipes_dir()
+        registry.set_load_error("test", earlier_error)
+
+        with patch("pathlib.Path.iterdir", side_effect=PermissionError("denied")):
+            watcher._scan_recipes_dir()
+            watcher._scan_recipes_dir()
+        assert registry.get("test").last_load_error.startswith(
+            "recipes-dir scan failed"
+        )
+
+        watcher._scan_recipes_dir()
+        assert registry.get("test").last_load_error == earlier_error
+    finally:
+        watcher._executor.shutdown(wait=False)
+
+
 # ---------------------------------------------------------------------------
 # Finding 14: sidecar_disappeared warning emitted once per transition
 # ---------------------------------------------------------------------------

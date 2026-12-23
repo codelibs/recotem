@@ -265,8 +265,13 @@ class IDMappedRecommender:
         self,
         user_id: str,
         cutoff: int = 20,
+        candidate_items: list[str] | None = None,
     ) -> list[tuple[str, float]]:
         """Return top-*cutoff* (item_id, score) pairs for a known user.
+
+        *candidate_items*, here and on every other ranking method, restricts
+        the ranker to those ids (irspack's ``allowed_item_ids``): unknown ids
+        are ignored and ``[]`` returns nothing. ``None`` means unrestricted.
 
         Raises
         ------
@@ -283,9 +288,12 @@ class IDMappedRecommender:
             self.recommender,
             uid,
             cutoff=cutoff,
+            allowed_item_ids=candidate_items,
         )
 
-    def get_popular_items(self, cutoff: int = 20) -> list[tuple[str, float]]:
+    def get_popular_items(
+        self, cutoff: int = 20, candidate_items: list[str] | None = None
+    ) -> list[tuple[str, float]]:
         """Return the *cutoff* items seen by the most distinct users.
 
         The score is that user count, read from the training matrix every
@@ -296,7 +304,7 @@ class IDMappedRecommender:
                 np.float64
             )
         return self._mapper.score_to_recommended_items(
-            self._item_user_counts, cutoff=cutoff
+            self._item_user_counts, cutoff=cutoff, allowed_item_ids=candidate_items
         )
 
     def _require_capability(self, ok: bool, *, missing: str) -> None:
@@ -373,6 +381,7 @@ class IDMappedRecommender:
         item_ids: Iterable[str],
         cutoff: int = 20,
         user_features: dict | None = None,
+        candidate_items: list[str] | None = None,
     ) -> list[tuple[str, float]] | tuple[list[tuple[str, float]], list[str]]:
         """Recommend for an ad-hoc history, optionally with a user profile.
 
@@ -399,7 +408,10 @@ class IDMappedRecommender:
         seeds = [str(iid) for iid in item_ids]
         if user_features is None:
             return self._mapper.recommend_for_new_user(
-                self.recommender, seeds, cutoff=cutoff
+                self.recommender,
+                seeds,
+                cutoff=cutoff,
+                allowed_item_ids=candidate_items,
             )
 
         from recotem._features import encode_one
@@ -429,7 +441,10 @@ class IDMappedRecommender:
             )
             raise ColdStartNumericalError(str(exc)) from exc
         recs = self._mapper.score_to_recommended_items(
-            score, cutoff=cutoff, forbidden_item_ids=seeds or None
+            score,
+            cutoff=cutoff,
+            allowed_item_ids=candidate_items,
+            forbidden_item_ids=seeds or None,
         )
         return recs, unknown
 
@@ -437,6 +452,7 @@ class IDMappedRecommender:
         self,
         user_features: dict,
         cutoff: int = 20,
+        candidate_items: list[str] | None = None,
     ) -> tuple[list[tuple[str, float]], list[str]]:
         """Case A: recommend for an unknown user from their features alone.
 
@@ -494,7 +510,9 @@ class IDMappedRecommender:
                 irspack_message=str(exc),
             )
             raise ColdStartNumericalError(str(exc)) from exc
-        recs = self._mapper.score_to_recommended_items(score, cutoff=cutoff)
+        recs = self._mapper.score_to_recommended_items(
+            score, cutoff=cutoff, allowed_item_ids=candidate_items
+        )
         return recs, unknown
 
     def get_recommendation_for_cold_seeds(
@@ -502,6 +520,7 @@ class IDMappedRecommender:
         seed_items: Sequence[str],
         item_features: dict[str, dict],
         cutoff: int = 20,
+        candidate_items: list[str] | None = None,
     ) -> tuple[list[tuple[str, float]], list[str]]:
         """Case C: seeds that include items absent from training.
 
@@ -603,6 +622,9 @@ class IDMappedRecommender:
             str(s) for s in seed_items if str(s) in self._mapper.item_id_to_index
         ]
         recs = self._mapper.score_to_recommended_items(
-            score, cutoff=cutoff, forbidden_item_ids=forbidden or None
+            score,
+            cutoff=cutoff,
+            allowed_item_ids=candidate_items,
+            forbidden_item_ids=forbidden or None,
         )
         return recs, sorted(set(unknown))

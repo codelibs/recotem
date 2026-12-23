@@ -781,7 +781,7 @@ def test_uvicorn_startup_failure_constant_is_still_3() -> None:
 
     ``recotem.cli.serve`` translates ``SystemExit(uvicorn.config.STARTUP_FAILURE)``
     into exit 8.  ``STARTUP_FAILURE`` is not part of uvicorn's public API, so if a
-    future release inside the supported range (``uvicorn[standard]>=0.30,<0.52``)
+    future release inside the supported range (``uvicorn[standard]>=0.50,<0.55``)
     changes or moves it, this test fails loudly instead of the mapping silently
     reverting to uvicorn's raw code.
     """
@@ -2616,7 +2616,7 @@ def test_serve_eaddrinuse_oserror_exits_8(tmp_path: Path, monkeypatch) -> None:
     a configuration problem (wrong port, wrong address, missing privileges).
     These map to _EXIT_CONFIG (8).
 
-    NOTE: uvicorn 0.30–0.51 never actually propagates a bind ``OSError`` out of
+    NOTE: uvicorn 0.50–0.51 never actually propagates a bind ``OSError`` out of
     ``uvicorn.run`` — it exits with ``SystemExit(STARTUP_FAILURE)`` instead (see
     ``test_serve_uvicorn_startup_failure_systemexit_exits_8``).  This test
     therefore covers the ``except OSError`` branch as *defence in depth*: the

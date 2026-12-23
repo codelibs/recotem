@@ -415,7 +415,7 @@ def serve(
         #
         # FRAGILITY: this depends on a uvicorn internal.  ``STARTUP_FAILURE`` is
         # not part of uvicorn's public API and could change value or move in a
-        # future release; pyproject pins ``uvicorn[standard]>=0.30,<0.52``.  The
+        # future release; pyproject pins ``uvicorn[standard]>=0.50,<0.55``.  The
         # import is guarded and falls back to the literal 3 used across that
         # range.  ``tests/unit/test_cli.py`` asserts the constant is still 3 and
         # an integration test exercises a real bind collision end-to-end, so a
@@ -455,7 +455,7 @@ def serve(
         raise typer.Exit(code=_EXIT_UNKNOWN) from exc
     except OSError as exc:
         # Retained as defence in depth.  Unreachable for the standard
-        # host/port bind path on uvicorn 0.30–0.51 (see the SystemExit branch
+        # host/port bind path on uvicorn 0.50–0.51 (see the SystemExit branch
         # above), but the supported range is wide and a future uvicorn could
         # propagate the OSError instead of calling sys.exit; keeping this
         # branch means the contract holds either way.

@@ -18,6 +18,10 @@ reasonably write route to a driver recotem does not install:
     mariadb://      -> mysqldb    (not installed)
 
 Only `sqlite://` works bare, because its DBAPI is in the stdlib.
+
+SQLAlchemy 2.1 changed the `postgresql://` default to psycopg 3, which the
+`postgres` extra does install, so what a bare PostgreSQL DSN must do depends on
+the installed version.  These tests hold on both.
 """
 
 from __future__ import annotations
@@ -29,6 +33,8 @@ from sqlalchemy.engine.url import make_url
 
 from recotem.datasource.base import DataSourceError
 from recotem.datasource.sql import SQLConfig, SQLSource
+
+_PG_BARE_IS_PSYCOPG2 = make_url("postgresql://h/db").get_driver_name() == "psycopg2"
 
 # The module-level tables this fix introduces are imported INSIDE the two
 # structural tests below, never at module scope.  Importing them here would
@@ -54,7 +60,14 @@ def _allow_private(monkeypatch: pytest.MonkeyPatch):
 @pytest.mark.parametrize(
     ("dsn", "driver", "recommended"),
     [
-        ("postgresql://u:p@h/db", "psycopg2", "postgresql+psycopg://"),
+        pytest.param(
+            "postgresql://u:p@h/db",
+            "psycopg2",
+            "postgresql+psycopg://",
+            marks=pytest.mark.skipif(
+                not _PG_BARE_IS_PSYCOPG2, reason="SQLAlchemy >= 2.1 default"
+            ),
+        ),
         ("postgresql+psycopg2://u:p@h/db", "psycopg2", "postgresql+psycopg://"),
         ("mysql://u:p@h/db", "mysqldb", "mysql+pymysql://"),
         ("mariadb://u:p@h/db", "mysqldb", "mariadb+pymysql://"),
@@ -77,10 +90,18 @@ def test_dsn_routing_to_an_uninstalled_driver_is_refused_with_the_fix(
 def test_bare_scheme_is_explained_as_a_default_not_a_typo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("RECOTEM_RECIPE_DB_DSN", "postgresql://u:p@h/db")
+    monkeypatch.setenv("RECOTEM_RECIPE_DB_DSN", "mysql://u:p@h/db")
     with pytest.raises(DataSourceError) as exc:
         SQLSource(_cfg())
     assert "no +driver suffix" in str(exc.value)
+
+
+@pytest.mark.skipif(_PG_BARE_IS_PSYCOPG2, reason="SQLAlchemy < 2.1 default")
+def test_bare_postgresql_constructs_when_it_defaults_to_psycopg3(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RECOTEM_RECIPE_DB_DSN", "postgresql://u:p@h/db")
+    SQLSource(_cfg())  # must not raise
 
 
 def test_explicit_driver_is_reported_as_explicit(
@@ -165,14 +186,12 @@ def test_driver_check_precedes_dns_resolution(
     extra is actually met -- the unresolvable host would be reported instead.
     """
     monkeypatch.delenv("RECOTEM_SQL_ALLOW_PRIVATE", raising=False)
-    monkeypatch.setenv(
-        "RECOTEM_RECIPE_DB_DSN", "postgresql://u:p@nonexistent.invalid/db"
-    )
+    monkeypatch.setenv("RECOTEM_RECIPE_DB_DSN", "mysql://u:p@nonexistent.invalid/db")
     with pytest.raises(DataSourceError) as exc:
         SQLSource(_cfg())
 
     message = str(exc.value)
-    assert "psycopg2" in message, message
+    assert "mysqldb" in message, message
     assert "does not resolve" not in message, message
 
 
@@ -186,11 +205,12 @@ def test_driver_module_table_matches_sqlalchemy_driver_names() -> None:
     from recotem.datasource.sql import _DRIVER_MODULE
 
     observed = {
-        make_url(f"{scheme}u:p@h/db").get_driver_name()
-        for scheme in ("postgresql://", "mysql://", "mariadb://")
+        scheme: make_url(f"{scheme}://u:p@h/db").get_driver_name()
+        for scheme in ("postgresql", "mysql", "mariadb")
     }
-    assert observed == {"psycopg2", "mysqldb"}
-    assert set(observed) <= set(_DRIVER_MODULE)
+    assert observed["postgresql"] in {"psycopg2", "psycopg"}
+    assert observed["mysql"] == observed["mariadb"] == "mysqldb"
+    assert set(observed.values()) <= set(_DRIVER_MODULE)
 
 
 def test_every_supported_backend_has_a_recommended_dsn() -> None:

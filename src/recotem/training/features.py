@@ -187,7 +187,12 @@ def _fetch_side(
         entry / a dimension-cap breach -- exit 4.
     """
     source_cls, config = _resolve_source(side.source, which=which)
-    ctx = FetchContext(recipe_name=recipe_name, run_id=run_id)
+    ctx = FetchContext(
+        recipe_name=recipe_name,
+        run_id=run_id,
+        # A file-shaped source reads this column as text, like the interaction ids.
+        extra={"id_column": side.id_column},
+    )
     df = source_cls(config).fetch(ctx)
 
     if side.id_column not in df.columns:

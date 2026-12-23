@@ -168,6 +168,40 @@ def _validate_column_names(
             )
 
 
+_ID_KEYS = ("user_column", "item_column", "id_column")
+# Digits with whitespace around them, which integer parsing used to strip.
+_PADDED_NUMBER = r"\s+\d+\s*|\d+\s+"
+
+
+def _parse_csv(
+    raw_bytes: bytes, read_kwargs: dict[str, object], ctx: FetchContext
+) -> pd.DataFrame:
+    """``pd.read_csv``, reading the id columns as the text in the file.
+
+    Ids are identifiers: inferred as integers, ``00001`` becomes ``1`` and no
+    longer matches the request or the item metadata, which is loaded as text.
+    An explicit ``dtype`` in the recipe still wins.
+    """
+    import pandas as pd
+
+    explicit = dict(read_kwargs.get("dtype") or {})
+    id_columns = [
+        str(ctx.extra[key])
+        for key in _ID_KEYS
+        if ctx.extra.get(key) and ctx.extra[key] not in explicit
+    ]
+    dtype = {**explicit, **dict.fromkeys(id_columns, str)}
+    if dtype:
+        read_kwargs = {**read_kwargs, "dtype": dtype}
+    df = pd.read_csv(BytesIO(raw_bytes), **read_kwargs)
+    for column in id_columns:
+        if column in df.columns:
+            padded = df[column].str.fullmatch(_PADDED_NUMBER, na=False)
+            if padded.any():
+                df[column] = df[column].mask(padded, df[column].str.strip())
+    return df
+
+
 def _fetch_http_bytes(
     url: str,
     *,
@@ -292,7 +326,6 @@ class CSVSource:
             On any I/O, parse, or schema error.
         """
         import fsspec
-        import pandas as pd
 
         cfg = self._config
         scheme = urlparse(cfg.path).scheme.lower()
@@ -331,7 +364,7 @@ class CSVSource:
             if cfg.dtype:
                 read_kwargs["dtype"] = cfg.dtype
             try:
-                df = pd.read_csv(BytesIO(raw_bytes), **read_kwargs)
+                df = _parse_csv(raw_bytes, read_kwargs, ctx)
             except (MemoryError, RecursionError):
                 raise
             except Exception as exc:
@@ -392,7 +425,7 @@ class CSVSource:
             if cfg.dtype:
                 read_kwargs["dtype"] = cfg.dtype
             try:
-                df: pd.DataFrame = pd.read_csv(BytesIO(raw_bytes), **read_kwargs)
+                df = _parse_csv(raw_bytes, read_kwargs, ctx)
             except (MemoryError, RecursionError):
                 raise
             except Exception as exc:
@@ -433,7 +466,7 @@ class CSVSource:
             compression = _infer_compression(cfg.path)
             read_kwargs["compression"] = compression
             try:
-                df = pd.read_csv(BytesIO(raw_bytes), **read_kwargs)
+                df = _parse_csv(raw_bytes, read_kwargs, ctx)
             except (MemoryError, RecursionError):
                 raise
             except Exception as exc:

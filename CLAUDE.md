@@ -117,6 +117,10 @@ See `https://recotem.org/2.2/docs/recipe-reference.html` for the full schema. Hi
 - Cleansing block: `drop_null_ids`, `dedup` policy, `min_rows / min_users /
   min_items` data preconditions.
 - Multi-algorithm Optuna search with optional per-algorithm trial budgets.
+- Optional `schema.weight_column` (finite, `> 0`) weights the search and final
+  matrices alike; `dedup: none` sums repeats; BPRFM ignores weights. irspack's
+  splitters cannot carry values, so `training/split.py` writes them afterwards.
+  An unset key is left out of `recipe_hash` (`_recipe_hash.py`).
 - Optional `features:` block (sibling to `source:` / `item_metadata:`) turns
   on feature-aware iALS — no separate flag. `features.item` / `features.user`
   each declare a `source` (same datasource registry as the top-level

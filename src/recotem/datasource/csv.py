@@ -118,8 +118,9 @@ def _validate_required_columns(
 
     The caller (pipeline or test) populates ctx.extra with the required
     column names under the keys user_column, item_column, and
-    optionally time_column.  When these keys are absent from ctx.extra
-    (e.g. a plugin test that does not pass schema context), the check is skipped.
+    optionally time_column and weight_column.  When these keys are absent from
+    ctx.extra (e.g. a plugin test that does not pass schema context), the check
+    is skipped.
 
     Raises
     ------
@@ -146,6 +147,7 @@ def _validate_column_names(
     user_col: str | None = ctx.extra.get("user_column")  # type: ignore[assignment]
     item_col: str | None = ctx.extra.get("item_column")  # type: ignore[assignment]
     time_col: str | None = ctx.extra.get("time_column")  # type: ignore[assignment]
+    weight_col: str | None = ctx.extra.get("weight_column")  # type: ignore[assignment]
 
     cols_to_check: list[str] = []
     if user_col:
@@ -154,6 +156,8 @@ def _validate_column_names(
         cols_to_check.append(item_col)
     if time_col:
         cols_to_check.append(time_col)
+    if weight_col:
+        cols_to_check.append(weight_col)
 
     if not cols_to_check:
         return  # no schema context — skip

@@ -19,10 +19,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 import scipy.sparse as sps
 from irspack import split_dataframe_partial_user_holdout
 from irspack.split import holdout_specific_interactions
+from irspack.utils import df_to_sparse
 
 # _compat applies IPython stub before irspack imports (see _compat.py).
 import recotem.training._compat  # noqa: F401
@@ -56,12 +58,16 @@ def split_interactions(
     item_column: str,
     time_column: str | None,
     split_config: SplitConfig,
+    weight_column: str | None = None,
 ) -> SplitResult:
     """Split *df* into train and validation sparse matrices.
 
     *time_column* is honoured only by the two time-based schemes. Under
     ``random`` it is ignored outright, so callers may pass
     ``schema.time_column`` unconditionally without changing the split.
+
+    *weight_column* changes only the values of ``X_train_full``: which
+    interactions are held out, and ``X_val_test``, are the same without it.
 
     Returns
     -------
@@ -102,10 +108,11 @@ def split_interactions(
     if scheme == "random":
         time_column = None
 
+    held_out: np.ndarray | None = None
     try:
         if scheme == "time_global":
             assert time_column is not None  # narrowed by the check above
-            dataset, item_all = _split_time_global(
+            dataset, item_all, held_out = _split_time_global(
                 df,
                 user_column=user_column,
                 item_column=item_column,
@@ -166,6 +173,26 @@ def split_interactions(
             f"matrix row count {X_train_full.shape[0]}"
         )
 
+    if weight_column is not None:
+        # irspack's splitters cannot carry weights: they give train-only users
+        # 1.0 whatever ``rating_column`` says, fail with a ``time_column``, and
+        # ``holdout_specific_interactions`` takes none.  So they decide which
+        # pairs are train-side and the values are written here.
+        train_rows = df
+        if held_out is not None:
+            # A pair can recur on both sides of a global cutoff; the held-out
+            # occurrences must not add to its training weight.
+            train_rows = df[~(held_out & df[user_column].isin(val.user_ids))]
+        X_train_full = _with_weights(
+            X_train_full,
+            train_rows,
+            user_column=user_column,
+            item_column=item_column,
+            weight_column=weight_column,
+            user_ids=[*train.user_ids, *val.user_ids],
+            item_ids=item_all,
+        )
+
     return SplitResult(
         X_train_full=X_train_full,
         X_val_test=X_val_test,
@@ -173,6 +200,35 @@ def split_interactions(
         item_ids=item_ids,
         row_user_ids=row_user_ids,
     )
+
+
+def _with_weights(
+    pattern: sps.spmatrix,
+    rows: pd.DataFrame,
+    *,
+    user_column: str,
+    item_column: str,
+    weight_column: str,
+    user_ids: list,
+    item_ids: list,
+) -> sps.csr_matrix:
+    """Replace each entry of *pattern* by its pair's summed weight in *rows*."""
+    weights, _, _ = df_to_sparse(
+        rows,
+        user_column,
+        item_column,
+        user_ids=user_ids,
+        item_ids=item_ids,
+        rating_column=weight_column,
+    )
+    ones = sps.csr_matrix(pattern, dtype=np.float64, copy=True)
+    ones.data[:] = 1
+    weighted = sps.csr_matrix(ones.multiply(weights))
+    if weighted.nnz != ones.nnz:
+        raise SplitError(
+            f"internal: {ones.nnz - weighted.nnz} training pairs have no weight"
+        )
+    return weighted
 
 
 def _min_interactions_for_holdout(heldout_ratio: float) -> int:
@@ -296,7 +352,7 @@ def _split_time_global(
     item_column: str,
     time_column: str,
     split_config: SplitConfig,
-) -> tuple[dict, list]:
+) -> tuple[dict, list, np.ndarray]:
     """Hold out every interaction at or after the global timestamp quantile.
 
     The cutoff is the ``1 - heldout_ratio`` quantile of ``df[time_column]``.
@@ -330,4 +386,4 @@ def _split_time_global(
     # holdout_specific_interactions returns (item_ids, dataset). This first
     # value is the ONLY source of the item vocabulary for this scheme: both
     # returned datasets have item_ids is None (specified.py:118,138-140).
-    return dataset, list(item_all)
+    return dataset, list(item_all), indicator

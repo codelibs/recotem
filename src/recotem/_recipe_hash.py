@@ -65,6 +65,10 @@ def compute_recipe_hash(recipe: Recipe) -> str:
     the same recipe content.
     """
     raw = recipe.model_dump(mode="json", by_alias=False)
+    # An unset optional key added after artifacts were already in the field is
+    # left out, so that existing recipes keep their hash.
+    if raw["schema_"]["weight_column"] is None:
+        del raw["schema_"]["weight_column"]
     normalised = normalize_paths_for_hash(raw)
     canonical = json.dumps(
         normalised,

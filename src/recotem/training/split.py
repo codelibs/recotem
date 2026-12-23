@@ -154,6 +154,9 @@ def split_interactions(
         )
 
     X_train_full: sps.spmatrix = sps.vstack([train.X_train, val.X_train])
+    # ``holdout_specific_interactions`` (time_global) sums the repeat pairs that
+    # ``dedup: none`` keeps.  The final refit binarises them, so the search must.
+    X_train_full.data[:] = 1
     val_offset: int = train.n_users
 
     # Row order is train-then-val and is NOT a free choice: irspack's Evaluator
@@ -212,7 +215,7 @@ def _with_weights(
     user_ids: list,
     item_ids: list,
 ) -> sps.csr_matrix:
-    """Replace each entry of *pattern* by its pair's summed weight in *rows*."""
+    """Replace each 1 of *pattern* by its pair's summed weight in *rows*."""
     weights, _, _ = df_to_sparse(
         rows,
         user_column,
@@ -221,12 +224,10 @@ def _with_weights(
         item_ids=item_ids,
         rating_column=weight_column,
     )
-    ones = sps.csr_matrix(pattern, dtype=np.float64, copy=True)
-    ones.data[:] = 1
-    weighted = sps.csr_matrix(ones.multiply(weights))
-    if weighted.nnz != ones.nnz:
+    weighted = sps.csr_matrix(pattern.multiply(weights))
+    if weighted.nnz != pattern.nnz:
         raise SplitError(
-            f"internal: {ones.nnz - weighted.nnz} training pairs have no weight"
+            f"internal: {pattern.nnz - weighted.nnz} training pairs have no weight"
         )
     return weighted
 

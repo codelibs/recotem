@@ -625,3 +625,29 @@ def test_val_offset_still_points_at_validation_users() -> None:
         ),
     )
     assert res.X_val_test.shape[0] == res.X_train_full.shape[0] - res.val_offset
+
+
+# ---------------------------------------------------------------------------
+# The search matrix holds what the final refit scores
+# ---------------------------------------------------------------------------
+
+
+def test_time_global_train_matrix_is_binary_when_pairs_repeat() -> None:
+    """``dedup: none`` keeps repeat pairs, and irspack's time_global holdout
+    sums them into counts while the final refit binarises."""
+    once = _synth_df(n_users=10, n_items_per_user=10)
+    # The repeats are older than any global cutoff, so they are train-side.
+    repeats = once.groupby("user_id").head(2).assign(ts=0)
+    df = pd.concat([once, repeats], ignore_index=True)
+
+    res = split_interactions(
+        df,
+        user_column="user_id",
+        item_column="item_id",
+        time_column="ts",
+        split_config=SplitConfig(
+            scheme="time_global", heldout_ratio=0.2, test_user_ratio=0.5
+        ),
+    )
+
+    assert set(res.X_train_full.tocsr().data.tolist()) == {1.0}

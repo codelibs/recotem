@@ -140,6 +140,20 @@ def test_docker_push_waits_on_the_test_suite() -> None:
     )
 
 
+def test_docker_push_runs_of_one_ref_do_not_overlap() -> None:
+    """An older run must not finish last and move `main` / `latest` backwards.
+
+    The group sits on the workflow, not on `build`: a job-level group orders
+    jobs by when their gates finish, so an older run with slower gates would
+    still push last.  Nothing is cancelled, tag builds included.
+    """
+    concurrency = _load("docker.yml")["concurrency"]
+    assert "github.ref" in concurrency["group"]
+    # Pull request runs never push, so they keep running side by side.
+    assert "github.run_id" in concurrency["group"]
+    assert concurrency.get("cancel-in-progress", False) is False
+
+
 def test_trivy_skips_pull_requests_without_skipping_build() -> None:
     """A base-image CVE must not turn every open PR red.
 

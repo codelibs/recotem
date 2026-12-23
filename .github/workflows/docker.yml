@@ -37,6 +37,16 @@ on:
       - ".dockerignore"
       - ".github/workflows/docker.yml"
 
+# One push run at a time per ref, so an older run cannot finish after a newer
+# one and move the `main` / `latest` tags back.  Nothing running is cancelled; a
+# run still waiting is replaced by a newer one of the same ref.  This is on the
+# workflow rather than on `build`, where the order would be whichever run got
+# through its gates first.  Pull request runs do not push and get a group each.
+concurrency:
+  group: >-
+    docker-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
 # Workflow default is read-only.  `packages: write` is granted on `build`
 # alone — the one job that logs in to GHCR — rather than here, so a job added
 # later without its own `permissions:` block inherits no registry write.  It

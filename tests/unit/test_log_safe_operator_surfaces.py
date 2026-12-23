@@ -11,8 +11,11 @@ which is why it is pinned here rather than left to the serving tests.
 
 from __future__ import annotations
 
+import pytest
+
 from recotem._log_safe import escape_control_chars
-from recotem.datasource.csv import _log_safe_path
+from recotem.datasource.base import DataSourceError
+from recotem.datasource.csv import _log_safe_path, _probe_fsspec_path
 
 # ESC + a colour SGR, an OSC window-title sequence, and a BEL terminator: the
 # shapes that repaint or retitle a terminal rather than merely look odd.
@@ -48,3 +51,46 @@ def test_escape_control_chars_leaves_ordinary_text_alone() -> None:
     """Pins the escape as targeted at control characters, not at 'unusual' text."""
     assert escape_control_chars("ふつうの日本語 text") == "ふつうの日本語 text"
     assert escape_control_chars("") == ""
+
+
+def test_probe_of_a_missing_file_escapes_the_recipe_path(tmp_path) -> None:
+    """``recotem validate`` prints this message verbatim."""
+    with pytest.raises(DataSourceError, match="file not found") as exc_info:
+        _probe_fsspec_path(str(tmp_path / _HOSTILE), kind="CSV")
+    message = str(exc_info.value)
+    assert "\x1b" not in message and "\x07" not in message
+    assert "\\x1b" in message
+
+
+@pytest.mark.parametrize("failing", ["resolve", "exists"])
+def test_probe_failure_escapes_the_path_and_the_backend_text(
+    monkeypatch, failing: str
+) -> None:
+    """An fsspec backend quotes the path back, unescaped, in its own error."""
+    import fsspec
+
+    def _boom(path, *args, **kwargs):
+        raise OSError(f"backend refused {_HOSTILE}")
+
+    class _FS:
+        exists = staticmethod(_boom)
+
+    monkeypatch.setattr(
+        fsspec.core,
+        "url_to_fs",
+        _boom if failing == "resolve" else lambda path, **kw: (_FS(), path),
+    )
+    with pytest.raises(DataSourceError) as exc_info:
+        _probe_fsspec_path(_HOSTILE, kind="CSV")
+    message = str(exc_info.value)
+    assert "\x1b" not in message and "\x07" not in message
+    assert "backend refused" in message
+
+
+def test_probe_refusal_of_a_url_escapes_the_recipe_path(monkeypatch) -> None:
+    """The SSRF guard quotes the URL back in its refusal."""
+    monkeypatch.setenv("RECOTEM_HTTP_ALLOW_PRIVATE", "0")
+    with pytest.raises(DataSourceError, match="HTTP probe refused") as exc_info:
+        _probe_fsspec_path("http://127.0.0.1/a\x1b\x07.csv", kind="CSV")
+    message = str(exc_info.value)
+    assert "\x1b" not in message and "\x07" not in message

@@ -9,7 +9,7 @@ import structlog
 from pydantic import BaseModel
 
 from recotem._metrics_bigquery import inc_bigquery_storage_fallback
-from recotem.config import is_truthy_env
+from recotem.config import get_bq_timeout_seconds, is_truthy_env
 from recotem.datasource.base import DataSourceError, FetchContext
 
 if TYPE_CHECKING:
@@ -65,6 +65,32 @@ def _assert_storage_api_capability() -> None:
         "google-cloud-bigquery-storage is not installed, so the "
         "BigQuery Storage Read API cannot be used. " + _STORAGE_EXTRA_HINT
     )
+
+
+def _result_limits() -> dict[str, Any]:
+    """Arguments that bound one BigQuery wait; empty when unset.
+
+    Both are needed: ``timeout`` for the request itself and the query wait, and
+    the deadline of ``retry``, which is otherwise 10 minutes.
+    """
+    timeout = get_bq_timeout_seconds()
+    if timeout is None:
+        return {}
+    from google.cloud.bigquery.retry import DEFAULT_RETRY  # noqa: PLC0415
+
+    return {"timeout": timeout, "retry": DEFAULT_RETRY.with_timeout(timeout)}
+
+
+def _query_limits() -> dict[str, Any]:
+    """The same bounds for ``client.query``.
+
+    ``job_retry`` has to be off: while it is set, the library wraps job
+    submission in a 10-minute retry of its own that no argument shortens.
+    """
+    limits = _result_limits()
+    if limits:
+        limits["job_retry"] = None
+    return limits
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +229,7 @@ class BigQuerySource:
             job_config.query_parameters = self._build_query_parameters()
 
         try:
-            client.query(cfg.query, job_config=job_config)
+            client.query(cfg.query, job_config=job_config, **_query_limits())
         except GoogleAPICallError as exc:
             raise DataSourceError(f"BigQuery dry-run failed: {exc}") from exc
         except (MemoryError, RecursionError):
@@ -228,7 +254,8 @@ class BigQuerySource:
         result download, never a re-execution or a second scan.
         """
         try:
-            return query_job.result().to_dataframe(create_bqstorage_client=False)
+            rows = query_job.result(**_result_limits())
+            return rows.to_dataframe(create_bqstorage_client=False)
         except (MemoryError, RecursionError):
             raise
         except Exception as exc:
@@ -435,7 +462,9 @@ class BigQuerySource:
             job_config.query_parameters = self._build_query_parameters()
 
         try:
-            query_job = client.query(cfg.query, job_config=job_config)
+            query_job = client.query(
+                cfg.query, job_config=job_config, **_query_limits()
+            )
         except GoogleAPICallError as exc:
             raise DataSourceError(f"BigQuery query submission failed: {exc}") from exc
         except (MemoryError, RecursionError):
@@ -459,9 +488,18 @@ class BigQuerySource:
         # cannot fix a typo in the SQL.
         # ------------------------------------------------------------------
         try:
-            row_iterator = query_job.result()
+            row_iterator = query_job.result(**_result_limits())
         except DataSourceError:
             raise
+        except TimeoutError as exc:
+            limit = get_bq_timeout_seconds()
+            detail = (
+                f"not finished within RECOTEM_BQ_TIMEOUT_SECONDS={limit}; "
+                "the job was not cancelled"
+                if limit
+                else f"{type(exc).__name__}: {exc}"
+            )
+            raise DataSourceError(f"BigQuery query execution failed: {detail}") from exc
         except GoogleAPICallError as exc:
             raise DataSourceError(f"BigQuery query execution failed: {exc}") from exc
         except (MemoryError, RecursionError):

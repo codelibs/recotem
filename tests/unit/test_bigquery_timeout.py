@@ -177,7 +177,8 @@ def test_a_query_that_never_finishes_is_given_up_on(
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected"), [(None, None), ("", None), ("soon", None), ("90", 90)]
+    ("raw", "expected"),
+    [(None, None), ("", None), ("soon", None), ("90", 90), ("0", None), ("-5", None)],
 )
 def test_timeout_is_unset_unless_configured(
     monkeypatch: pytest.MonkeyPatch, raw: str | None, expected: int | None

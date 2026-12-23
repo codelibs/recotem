@@ -34,7 +34,7 @@ Environment variables:
   RECOTEM_BQ_TIMEOUT_SECONDS   How long one BigQuery wait (job submission,
                                  query execution, a REST result page) may
                                  take (default unset = client library's
-                                 deadlines; clamped 1-86400)
+                                 deadlines; 0 = unset; max 86400)
   RECOTEM_MAX_SQL_ROWS         Hard cap on rows returned by the SQL source
                                  (default 50_000_000; clamped [1_000, 500_000_000])
   RECOTEM_SQL_ALLOW_PRIVATE    Truthy (1/true/yes/on) opts the SQL source into
@@ -576,11 +576,13 @@ def get_max_download_bytes() -> int:
 
 
 def get_bq_timeout_seconds() -> int | None:
-    """Return RECOTEM_BQ_TIMEOUT_SECONDS clamped to [1, 86400], or None if unset.
+    """Return RECOTEM_BQ_TIMEOUT_SECONDS capped at 86400, or None if unset.
 
-    None leaves the BigQuery client library's own retry deadlines in force.
+    Zero and negative values mean "off" and count as unset.  None leaves the
+    BigQuery client library's own retry deadlines in force.
     """
-    return _clamped_int_env("RECOTEM_BQ_TIMEOUT_SECONDS", 0, 1, 86_400) or None
+    value = _clamped_int_env("RECOTEM_BQ_TIMEOUT_SECONDS", 0, 0, 86_400)
+    return value or None
 
 
 def get_http_timeout_seconds() -> int:

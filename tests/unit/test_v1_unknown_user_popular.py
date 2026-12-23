@@ -320,12 +320,13 @@ def test_recipe_hash_is_unchanged_for_a_recipe_without_the_key() -> None:
     )
 
 
-def test_recipe_hash_covers_the_key_when_it_is_set() -> None:
+def test_recipe_hash_ignores_the_key_when_it_is_set() -> None:
+    """It changes what serving answers, not the model, so no retrain is owed."""
     from recotem._recipe_hash import compute_recipe_hash
 
     assert compute_recipe_hash(
         Recipe.model_validate(_recipe_dict(on_unknown_user="popular"))
-    ) != compute_recipe_hash(Recipe.model_validate(_recipe_dict()))
+    ) == compute_recipe_hash(Recipe.model_validate(_recipe_dict()))
 
 
 def test_schema_command_includes_the_key() -> None:

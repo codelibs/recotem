@@ -65,10 +65,9 @@ def compute_recipe_hash(recipe: Recipe) -> str:
     the same recipe content.
     """
     raw = recipe.model_dump(mode="json", by_alias=False)
-    # A key added after artifacts were already trained enters the digest only
-    # when it is set, so an upgrade does not change any existing recipe's hash.
-    if raw.get("on_unknown_user") is None:
-        raw.pop("on_unknown_user", None)
+    # A serving-only setting: it cannot change the model, so hashing it would
+    # ask for a retrain that changes nothing.
+    raw.pop("on_unknown_user", None)
     normalised = normalize_paths_for_hash(raw)
     canonical = json.dumps(
         normalised,

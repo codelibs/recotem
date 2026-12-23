@@ -2270,10 +2270,9 @@ def test_train_final_reencodes_features_for_its_own_axis_not_search_phase() -> N
     ``df_to_sparse``'s own row/column order (``pd.Categorical`` sorts its
     categories). A correctly re-encoded matrix is therefore the identity
     permutation: row i's lone non-bias one-hot sits at column i. Reusing a
-    matrix built for any other ordering -- e.g. the search phase's
-    ``list(set(...))`` order, which is neither sorted nor stable across
-    processes for string ids -- breaks that identity and fails the
-    assertion below.
+    matrix built for any other ordering -- e.g. the search phase's, whose
+    users are train-only then validation -- breaks that identity and fails
+    the assertion below.
     """
     from recotem._features import build_encoder_state
     from recotem.recipe.models import FeatureColumn
@@ -2687,7 +2686,7 @@ def test_search_phase_feature_kwargs_match_split_result_axis_order_exactly(
     search to complete.
 
     A same-SET-but-different-ORDER mutation of the search-phase call site
-    (e.g. ``item_order=sorted(split_result.item_ids)`` or
+    (e.g. ``item_order=list(reversed(split_result.item_ids))`` or
     ``user_order=list(reversed(split_result.row_user_ids))``) changes the
     actual encoding's row order without changing which items/users are
     present, so it is invisible to any assertion that only checks set
@@ -2764,32 +2763,15 @@ def test_search_phase_feature_kwargs_match_split_result_axis_order_exactly(
         f"run_search must have received user_features; got {actual_kwargs!r}"
     )
 
-    # Test-setup invariant: split_result.item_ids must not already be sorted,
-    # or a sorted(...) mutation would be unobservable by coincidence and this
-    # test would pass whether or not the mutation guard is present.
-    assert split_result.item_ids != sorted(split_result.item_ids), (
-        "test setup invariant violated: split_result.item_ids is already in "
-        "sorted order, so this test cannot distinguish correct code from "
-        "the sorted(...) mutation it targets"
-    )
-
-    # Test-setup invariant for the USER axis. Unlike item_ids (built from
-    # irspack's `list(set(...))`, hash-order-dependent and not sorted for a
-    # typical string-id fixture), row_user_ids is built from pandas
-    # Categorical-backed user indexing and comes out ALREADY sorted for a
-    # typical "u0".."u59" fixture -- confirmed empirically, not assumed. That
-    # makes a `sorted(...)` mutation of user_order a value-level NO-OP here
-    # (indistinguishable from correct code), so the mutation this guards
-    # against is `reversed(...)`, not `sorted(...)`, and the vacuity check
-    # must match: assert the row order differs from its own reversal.
-    assert split_result.row_user_ids != list(reversed(split_result.row_user_ids)), (
-        "test setup invariant violated: split_result.row_user_ids is a "
-        "palindrome under reversal, so this test cannot distinguish correct "
-        "code from the reversed(...) mutation it targets"
-    )
+    # Test-setup invariant: each axis must differ from its own reversal, or a
+    # reversed(...) mutation would be unobservable. ``sorted(...)`` is not the
+    # mutation to use: the split numbers ids in sorted order, so sorting
+    # item_ids is a no-op and the matrix it gives is the correct one.
+    assert split_result.item_ids != list(reversed(split_result.item_ids))
+    assert split_result.row_user_ids != list(reversed(split_result.row_user_ids))
 
     # Recompute independently from the SAME feature_tables and the split
-    # phase's OWN (real, unsorted) axis labels.
+    # phase's OWN axis labels.
     expected_kwargs = encode_for_axis(
         feature_tables,
         item_order=split_result.item_ids,
@@ -2804,7 +2786,7 @@ def test_search_phase_feature_kwargs_match_split_result_axis_order_exactly(
         "identical to encode_for_axis(feature_tables, "
         "item_order=split_result.item_ids, user_order=split_result."
         "row_user_ids) -- a same-SET-but-different-ORDER item_order (e.g. "
-        "sorted(split_result.item_ids)) must fail this assertion."
+        "list(reversed(split_result.item_ids))) must fail this assertion."
     )
 
     actual_user_dense = actual_kwargs["user_features"].toarray()
@@ -2830,22 +2812,9 @@ def test_search_phase_feature_kwargs_match_split_result_axis_order_exactly(
 # shell loop run once during implementation -- not a standing guard a future
 # regression would ever trip, and outside the test suite entirely.
 #
-# Worse: the vacuity guard inside the alignment test itself (`assert
-# split_result.item_ids != sorted(split_result.item_ids)`, a few lines
-# above) is itself hash-order-dependent. Python randomizes PYTHONHASHSEED
-# per process by default, so whether that guard's precondition is even
-# satisfied -- and therefore whether the alignment test exercises a
-# non-sorted order at all -- varies run to run, uncontrolled.
-#
-# This test converts the promise into a standing, in-suite guard: it
-# re-executes the alignment test above, as a subprocess, under each of the
-# three PYTHONHASHSEED values the spec's own worked example (Hazard 1,
-# "Silent misalignment") demonstrates produce three DIFFERENT
-# `list(set(...))` orderings for string item ids -- so this is not merely
-# "run under several arbitrary seeds", it specifically covers the seeds the
-# design doc already showed to be non-sorted, guaranteeing real coverage
-# rather than leaving it to chance on whatever seed pytest happens to start
-# with.
+# The split now numbers ids in sorted order, so its axes no longer follow
+# PYTHONHASHSEED (test_training_split pins that). This guard keeps the
+# alignment checked under several seeds should that regress.
 #
 # Re-invokes pytest on the single node id rather than duplicating the
 # alignment test's spy/compare logic here: any future edit to that test
@@ -2865,11 +2834,9 @@ def test_search_phase_feature_kwargs_match_split_result_axis_order_exactly(
 
 def test_search_phase_feature_alignment_holds_across_hash_seeds() -> None:
     """Standing guard: re-run the alignment test above under three fixed
-    PYTHONHASHSEED values so a reintroduced 'build once, reuse' shortcut
-    (e.g. ``item_order=sorted(split_result.item_ids)`` at the search-phase
-    feature-encoding call site in ``pipeline.py``) cannot slip back in
-    unnoticed just because one particular process's random hash seed
-    happened to produce an order the vacuity guard was happy with.
+    PYTHONHASHSEED values, so that a misordered feature matrix at the
+    search-phase call site in ``pipeline.py`` cannot go unnoticed because of
+    one particular process's hash seed.
     """
     import os
     import subprocess
@@ -2879,9 +2846,6 @@ def test_search_phase_feature_alignment_holds_across_hash_seeds() -> None:
         f"{__file__}::"
         "test_search_phase_feature_kwargs_match_split_result_axis_order_exactly"
     )
-    # The exact three seeds the feature-aware iALS design spec's Hazard 1
-    # demonstrates produce three DIFFERENT `list(set(...))` orderings for
-    # string item ids -- not an arbitrary choice of "a few seeds".
     failures: list[str] = []
     for seed in ("0", "1", "2"):
         env = {**os.environ, "PYTHONHASHSEED": seed}

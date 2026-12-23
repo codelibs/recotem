@@ -9,12 +9,18 @@ These tests cover:
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
 
 import recotem.training._compat  # noqa: F401 - install IPython stub
 from recotem.recipe.models import SplitConfig
+from recotem.training.errors import SplitError
 from recotem.training.split import split_interactions
 
 
@@ -534,8 +540,7 @@ def test_time_global_and_time_user_produce_different_splits() -> None:
 def _df() -> pd.DataFrame:
     rng = np.random.default_rng(0)
     rows = []
-    # STRING ids on purpose: integer ids would pass by accident because
-    # hash(int) == int makes list(set(...)) come out sorted.
+    # STRING ids on purpose: they are what recotem hands the splitter.
     for u in range(12):
         for i in rng.choice(8, size=4, replace=False):
             rows.append(
@@ -651,3 +656,97 @@ def test_time_global_train_matrix_is_binary_when_pairs_repeat() -> None:
     )
 
     assert set(res.X_train_full.tocsr().data.tolist()) == {1.0}
+
+
+# ---------------------------------------------------------------------------
+# The same recipe and data give the same split in every process
+# ---------------------------------------------------------------------------
+
+# String ids: their hashes, and so their set iteration order, follow
+# PYTHONHASHSEED.
+_LAYOUT_SCRIPT = """
+import json
+
+import numpy as np
+import pandas as pd
+
+import recotem.training._compat
+from recotem.recipe.models import SplitConfig
+from recotem.training.split import split_interactions
+
+rng = np.random.default_rng(0)
+rows = [
+    (f"u{u}", f"i{i}", t)
+    for u in range(40)
+    for t, i in enumerate(rng.choice(30, size=10, replace=False))
+]
+df = pd.DataFrame(rows, columns=["user_id", "item_id", "ts"]).astype(
+    {"user_id": object, "item_id": object}
+)
+out = {}
+for scheme in ("random", "time_user", "time_global"):
+    for ratio in (1.0, 0.5):
+        r = split_interactions(
+            df,
+            user_column="user_id",
+            item_column="item_id",
+            time_column="ts",
+            split_config=SplitConfig(
+                scheme=scheme, heldout_ratio=0.3, test_user_ratio=ratio
+            ),
+        )
+        test = r.X_val_test.tocoo()
+        out[f"{scheme}-{ratio}"] = {
+            "held_out": sorted(
+                [r.row_user_ids[r.val_offset + u], r.item_ids[i]]
+                for u, i in zip(test.row.tolist(), test.col.tolist())
+            ),
+            "rows": r.row_user_ids,
+            "columns": r.item_ids,
+        }
+print(json.dumps(out))
+"""
+
+
+@pytest.fixture(scope="module")
+def layouts_by_hash_seed() -> list[dict]:
+    layouts = []
+    for seed in ("1", "2"):
+        proc = subprocess.run(
+            [sys.executable, "-c", _LAYOUT_SCRIPT],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            timeout=300,
+        )
+        assert proc.returncode == 0, proc.stderr
+        layouts.append(json.loads(proc.stdout.splitlines()[-1]))
+    return layouts
+
+
+@pytest.mark.parametrize("test_user_ratio", [1.0, 0.5])
+@pytest.mark.parametrize("scheme", ["random", "time_user", "time_global"])
+def test_split_does_not_depend_on_the_hash_seed(
+    layouts_by_hash_seed: list[dict], scheme: str, test_user_ratio: float
+) -> None:
+    first, second = (x[f"{scheme}-{test_user_ratio}"] for x in layouts_by_hash_seed)
+    assert first["held_out"] == second["held_out"]
+    # Row and column order seed the factorisation models, so it moves scores too.
+    assert first["rows"] == second["rows"]
+    assert first["columns"] == second["columns"]
+
+
+@pytest.mark.parametrize("column", ["user_id", "item_id"])
+@pytest.mark.parametrize("scheme", ["random", "time_user"])
+def test_null_id_still_fails_the_split(scheme: str, column: str) -> None:
+    """``drop_null_ids: false`` must not turn a null id into some other id."""
+    df = _synth_df()
+    df.loc[0, column] = np.nan
+    with pytest.raises(SplitError):
+        split_interactions(
+            df,
+            user_column="user_id",
+            item_column="item_id",
+            time_column="ts",
+            split_config=SplitConfig(scheme=scheme, heldout_ratio=0.2),
+        )

@@ -465,13 +465,11 @@ def _run_training_locked(
     )
 
     # Encode features onto the SEARCH phase's own axis labels. This matrix
-    # must never be reused by the final refit: the final refit builds its
-    # matrix via df_to_sparse -> pd.Categorical (sorted), while this one is
-    # ordered by split_interactions's list(set(...)) (unsorted, and not even
-    # stable across processes for string ids) -- a different permutation of
-    # the same items/users. irspack accepts a misordered feature matrix
-    # SILENTLY (no shape or value error), so re-encoding per phase is not an
-    # optional optimization to skip.
+    # must never be reused by the final refit: the final refit's users are in
+    # df_to_sparse's sorted order, while here train-only users come before
+    # validation users -- a different permutation of the same users. irspack
+    # accepts a misordered feature matrix SILENTLY (no shape or value error),
+    # so re-encoding per phase is not an optional optimization to skip.
     search_feature_kwargs = encode_for_axis(
         feature_tables,
         item_order=split_result.item_ids,
@@ -1423,7 +1421,7 @@ def _train_final(
     ``feature_tables``, when given and enabled, is re-encoded HERE against
     THIS function's own ``iids_str`` / ``uids_str`` (derived from
     ``df_to_sparse``'s sorted ``pd.Categorical`` ordering).  It must never
-    reuse a matrix built for the search phase's ``list(set(...))`` ordering
+    reuse a matrix built for the search phase's ordering
     (see ``encode_for_axis``'s docstring) -- irspack accepts a misordered
     feature matrix silently, so that would train a silently-wrong model
     rather than raise.  Defaults to ``None`` so existing callers that never

@@ -31,6 +31,8 @@ import hashlib
 import json
 import os
 import re
+import signal
+import threading
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -128,6 +130,23 @@ def _exit(code: int, message: str | None = None) -> None:
     raise typer.Exit(code=code)
 
 
+def _exit_on_sigterm_when_pid1() -> None:
+    """Let SIGTERM stop the process when it is a container's PID 1.
+
+    The kernel discards a signal sent to PID 1 while its action is the default,
+    so ``docker stop`` waited out the grace period and then sent SIGKILL.  Every
+    other process already dies on SIGTERM and is left alone.  ``os._exit``
+    keeps the default's "stop now": raising instead would wait for the trial
+    threads, and ``train`` would report the ``SystemExit`` as exit 1.
+    """
+    if (
+        os.getpid() == 1
+        and threading.current_thread() is threading.main_thread()
+        and signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+    ):
+        signal.signal(signal.SIGTERM, lambda signum, _frame: os._exit(128 + signum))
+
+
 # ---------------------------------------------------------------------------
 # recotem train
 # ---------------------------------------------------------------------------
@@ -205,6 +224,7 @@ def train(
     ] = None,
 ) -> None:
     """Fetch data, tune hyperparameters, train, and sign a model artifact."""
+    _exit_on_sigterm_when_pid1()
     _configure_logging_from_env()
 
     if dev_allow_unsigned and not i_understand_this_loads_arbitrary_code:

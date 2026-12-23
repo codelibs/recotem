@@ -43,6 +43,7 @@ src/recotem/
 ├── metadata/           item metadata loader (CSV/Parquet via fsspec)
 ├── serving/            FastAPI app, ModelRegistry, ArtifactWatcher
 ├── _idmap.py           Neutral home for IDMappedRecommender (canonical FQCN)
+├── _ids.py             User/item id string coercion (training + metadata)
 ├── _features.py        Neutral home for side-feature encoder state + pure encode logic (shared by training/ and serving/)
 ├── _irspack_compat.py  Verified-compatible allow-list guarding irspack pickle skew
 ├── _lightfm_compat.py  Silences LightFM's no-OpenMP import warning (bprfm extra)

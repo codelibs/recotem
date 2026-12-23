@@ -41,6 +41,7 @@ from recotem._http_fetch import (
     redact_url_userinfo,
     verify_sha256,
 )
+from recotem._ids import ids_to_str
 from recotem._size_cap import SizeCapExceededError, SizeCapProbeError, check_size_cap
 from recotem.config import get_http_timeout_seconds, get_max_download_bytes
 
@@ -174,6 +175,8 @@ def load_item_metadata(
     # We treat both as "no item id".
     # -----------------------------------------------------------------------
     null_mask = df[item_id_col].isna() | (df[item_id_col].astype(str).str.strip() == "")
+    # Before the null rows go, which is what ``ids_to_str`` reads.
+    item_ids = ids_to_str(df[item_id_col])
     null_count = int(null_mask.sum())
     if null_count > 0:
         logger.warning(
@@ -186,7 +189,7 @@ def load_item_metadata(
     # -----------------------------------------------------------------------
     # Coerce item-id to str (after null removal — preserves literal "nan")
     # -----------------------------------------------------------------------
-    df[item_id_col] = df[item_id_col].astype(str)
+    df[item_id_col] = item_ids[~null_mask]
 
     # -----------------------------------------------------------------------
     # Validate / fill requested fields

@@ -535,8 +535,17 @@ class Recipe(BaseModel, extra="forbid"):
         """Reject a weight_column that no listed algorithm would use."""
         if self.schema_.weight_column is None:
             return self
-        from recotem.training.algorithms import ignores_weights  # noqa: PLC0415
+        from recotem.training.algorithms import (  # noqa: PLC0415
+            crashes_with_weights,
+            ignores_weights,
+        )
 
+        if any(crashes_with_weights(a) for a in self.training.algorithms):
+            raise ValueError(
+                "schema.weight_column cannot be used with DenseSLIM: large "
+                "weights can crash the process inside scipy. Remove DenseSLIM "
+                "from training.algorithms or remove weight_column."
+            )
         if all(ignores_weights(a) for a in self.training.algorithms):
             raise ValueError(
                 "schema.weight_column is set but every algorithm in "

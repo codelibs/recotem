@@ -431,3 +431,19 @@ def test_feature_aware_ials_trains_with_weights(tmp_path: Path) -> None:
     assert header["features"]["active"] is True
     assert model.recommender.X_train_all.data.max() == 5
     assert model.get_recommendation_for_new_user(["i1"], cutoff=3)
+
+
+@pytest.mark.parametrize("algorithms", [["DenseSLIM"], ["TopPop", "DenseSLIM"]])
+def test_weight_column_rejected_with_dense_slim(
+    tmp_path: Path, algorithms: list[str]
+) -> None:
+    """scipy segfaults inverting an ill-conditioned matrix, which weights produce.
+
+    A crash cannot be caught or logged, so the combination is refused up front.
+    """
+    with pytest.raises(ValidationError, match="DenseSLIM"):
+        _recipe(tmp_path, algorithms=algorithms)
+
+
+def test_dense_slim_without_weights_is_still_accepted(tmp_path: Path) -> None:
+    _recipe(tmp_path, weight_column=None, algorithms=["DenseSLIM"])

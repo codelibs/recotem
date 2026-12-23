@@ -102,6 +102,20 @@ def ignores_weights(alias: str) -> bool:
     return class_name in WEIGHT_IGNORING_CLASS_NAMES
 
 
+# scipy (1.17 / 1.18) segfaults in ``linalg.inv`` on the ill-conditioned float32
+# matrix large weights give DenseSLIM, killing the process with no error.
+WEIGHT_UNSAFE_CLASS_NAMES: frozenset[str] = frozenset({"DenseSLIMRecommender"})
+
+
+def crashes_with_weights(alias: str) -> bool:
+    """Return True when *alias* resolves to a class that must not see weights."""
+    try:
+        class_name = resolve_algorithm_name(alias)
+    except UnknownAlgorithmError:
+        return False
+    return class_name in WEIGHT_UNSAFE_CLASS_NAMES
+
+
 def is_feature_capable(alias: str) -> bool:
     """Return True when *alias* resolves to a feature-aware-capable class.
 

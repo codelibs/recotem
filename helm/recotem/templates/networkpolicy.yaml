@@ -17,13 +17,22 @@ spec:
   # Note: an ingress rule with `from: []` matches ALL sources (Kubernetes
   # NetworkPolicy spec) — the opposite of deny-all. The canonical deny-all
   # form is `ingress: []` combined with policyTypes including Ingress.
-  {{- if or .Values.networkPolicy.ingressFromPodSelector .Values.networkPolicy.allowKubeletProbes }}
+  {{- if or .Values.networkPolicy.ingressFromPodSelector .Values.networkPolicy.ingressFromNamespaceSelector .Values.networkPolicy.allowKubeletProbes }}
   ingress:
-    {{- if .Values.networkPolicy.ingressFromPodSelector }}
+    {{- if or .Values.networkPolicy.ingressFromPodSelector .Values.networkPolicy.ingressFromNamespaceSelector }}
+    # One `from` entry: with both selectors set, a source must match both.
     - from:
-        - podSelector:
+        -
+          {{- with .Values.networkPolicy.ingressFromNamespaceSelector }}
+          namespaceSelector:
             matchLabels:
-              {{- toYaml .Values.networkPolicy.ingressFromPodSelector | nindent 14 }}
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
+          {{- with .Values.networkPolicy.ingressFromPodSelector }}
+          podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
       ports:
         - port: {{ .Values.service.targetPort }}
           protocol: TCP
@@ -48,7 +57,7 @@ spec:
           protocol: TCP
     {{- end }}
   {{- else }}
-  # No ingress pod selector configured and allowKubeletProbes=false —
+  # No ingress selector configured and allowKubeletProbes=false —
   # deny all inbound traffic including kubelet probes.
   ingress: []
   {{- end }}

@@ -820,9 +820,73 @@ class SQLSource:
             return {"timeout": self._config.connect_timeout_seconds}
         return {}
 
+    def _is_str_param_type_mismatch(self, exc: Exception) -> bool:
+        """True when PostgreSQL refused a comparison a str parameter caused.
+
+        SQLAlchemy renders a str parameter as ``::VARCHAR``, which PostgreSQL
+        will not compare with a date or timestamp column (42883, or 42804 in
+        ``COALESCE`` / ``CASE``).  Retrying with the type left to the server
+        only on these errors keeps every query that works today unchanged:
+        an untyped parameter would itself fail in ``concat()`` and friends.
+        """
+        if not self._dialect.startswith("postgres"):
+            return False
+        if not any(isinstance(v, str) for v in self._config.query_parameters.values()):
+            return False
+        orig = _dbapi_error(exc)
+        return getattr(orig, "sqlstate", None) in {"42883", "42804"}
+
+    def _read(self, engine, cap: int, *, untyped_str: bool) -> pd.DataFrame:
+        from sqlalchemy import bindparam, text
+        from sqlalchemy.types import NullType
+
+        # stream_results=True enables server-side cursors where the driver
+        # supports them (PostgreSQL: named server-side cursor via psycopg;
+        # MySQL/MariaDB: SSCursor when pymysql is used with the appropriate
+        # connect_args).  For SQLite this option is accepted but has no
+        # effect — SQLite always materialises the full result in the client.
+        # True streaming (avoiding full materialisation) is therefore only
+        # guaranteed on PostgreSQL with psycopg, and on MySQL/MariaDB when
+        # SSCursor is active.
+        with engine.connect() as conn:
+            # Session setup MUST run before stream_results is enabled.
+            # With stream_results=True psycopg wraps every statement in
+            # ``DECLARE ... CURSOR FOR``, and PostgreSQL cannot declare a
+            # cursor over ``SET`` -- the session-setup statements would
+            # fail with ``syntax error at or near "SET"`` and take the
+            # whole fetch down before any row was read.
+            self._apply_read_only(conn)
+            self._apply_statement_timeout(conn)
+            conn = conn.execution_options(stream_results=True)
+            stmt = text(self._config.query)
+            params = self._config.query_parameters
+            if untyped_str:
+                stmt = stmt.bindparams(
+                    *(
+                        bindparam(k, v, type_=NullType())
+                        for k, v in params.items()
+                        if isinstance(v, str)
+                    ),
+                    **{k: v for k, v in params.items() if not isinstance(v, str)},
+                )
+            elif params:
+                stmt = stmt.bindparams(**params)
+            chunksize = min(100_000, max(1, cap))
+            chunks: list[pd.DataFrame] = []
+            total = 0
+            for chunk in pd.read_sql(stmt, conn, chunksize=chunksize):
+                if total + len(chunk) > cap:
+                    raise DataSourceError(
+                        f"query result exceeds RECOTEM_MAX_SQL_ROWS={cap} rows; "
+                        "tighten the query or raise the cap"
+                    )
+                total += len(chunk)
+                chunks.append(chunk)
+            df = pd.concat(chunks, ignore_index=True) if chunks else pd.DataFrame()
+        return df
+
     def fetch(self, ctx: FetchContext) -> pd.DataFrame:
         import sqlalchemy
-        from sqlalchemy import text
         from sqlalchemy.pool import NullPool
 
         self._check_rebinding()
@@ -834,39 +898,13 @@ class SQLSource:
                 connect_args=self._connect_args(),
                 poolclass=NullPool,
             )
-            # stream_results=True enables server-side cursors where the driver
-            # supports them (PostgreSQL: named server-side cursor via psycopg;
-            # MySQL/MariaDB: SSCursor when pymysql is used with the appropriate
-            # connect_args).  For SQLite this option is accepted but has no
-            # effect — SQLite always materialises the full result in the client.
-            # True streaming (avoiding full materialisation) is therefore only
-            # guaranteed on PostgreSQL with psycopg, and on MySQL/MariaDB when
-            # SSCursor is active.
-            with engine.connect() as conn:
-                # Session setup MUST run before stream_results is enabled.
-                # With stream_results=True psycopg wraps every statement in
-                # ``DECLARE ... CURSOR FOR``, and PostgreSQL cannot declare a
-                # cursor over ``SET`` -- the session-setup statements would
-                # fail with ``syntax error at or near "SET"`` and take the
-                # whole fetch down before any row was read.
-                self._apply_read_only(conn)
-                self._apply_statement_timeout(conn)
-                conn = conn.execution_options(stream_results=True)
-                stmt = text(self._config.query)
-                if self._config.query_parameters:
-                    stmt = stmt.bindparams(**self._config.query_parameters)
-                chunksize = min(100_000, max(1, cap))
-                chunks: list[pd.DataFrame] = []
-                total = 0
-                for chunk in pd.read_sql(stmt, conn, chunksize=chunksize):
-                    if total + len(chunk) > cap:
-                        raise DataSourceError(
-                            f"query result exceeds RECOTEM_MAX_SQL_ROWS={cap} rows; "
-                            "tighten the query or raise the cap"
-                        )
-                    total += len(chunk)
-                    chunks.append(chunk)
-                df = pd.concat(chunks, ignore_index=True) if chunks else pd.DataFrame()
+            try:
+                df = self._read(engine, cap, untyped_str=False)
+            except Exception as exc:
+                if not self._is_str_param_type_mismatch(exc):
+                    raise
+                _log.info("sql_query_retry_untyped_parameters")
+                df = self._read(engine, cap, untyped_str=True)
         except DataSourceError:
             raise
         except Exception as exc:

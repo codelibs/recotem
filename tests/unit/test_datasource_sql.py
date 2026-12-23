@@ -2565,3 +2565,70 @@ def test_statement_timeout_failure_names_the_driver_error() -> None:
     msg = str(ei.value)
     assert "_Driver" in msg, f"driver class must be named, got: {msg}"
     assert "SQLSTATE HY000" in msg, f"SQLSTATE must be reported, got: {msg}"
+
+
+# ---------------------------------------------------------------------------
+# PostgreSQL: a str parameter bound as VARCHAR cannot be compared to a
+# timestamp/date column; retry once with the type left to the server.
+# ---------------------------------------------------------------------------
+
+
+def _run_with_failing_first_read(monkeypatch, tmp_path, sqlstate):
+    import pandas as pd
+    import sqlalchemy.exc
+
+    from recotem.datasource.base import FetchContext
+    from recotem.datasource.sql import SQLConfig, SQLSource
+
+    monkeypatch.setenv("RECOTEM_RECIPE_DB_DSN", f"sqlite:///{tmp_path / 'x.db'}")
+    src = SQLSource(
+        SQLConfig(
+            type="sql",
+            dsn_env="RECOTEM_RECIPE_DB_DSN",
+            query="SELECT * FROM t WHERE ts >= :since AND n > :n",
+            query_parameters={"since": "2026-01-01", "n": 1},
+        )
+    )
+    src._dialect = "postgresql"
+    monkeypatch.setattr(src, "_apply_read_only", lambda conn: None)
+    monkeypatch.setattr(src, "_apply_statement_timeout", lambda conn: None)
+    monkeypatch.setattr(src, "_connect_args", dict)
+    seen: list[dict[str, str]] = []
+
+    class _DriverError(Exception):
+        pass
+
+    _DriverError.sqlstate = sqlstate
+
+    def _read_sql(stmt, conn, chunksize):
+        seen.append({k: type(p.type).__name__ for k, p in stmt._bindparams.items()})
+        if len(seen) == 1:
+            raise sqlalchemy.exc.ProgrammingError("q", {}, _DriverError())
+        return iter([pd.DataFrame({"user_id": ["u1"]})])
+
+    monkeypatch.setattr(pd, "read_sql", _read_sql)
+    ctx = FetchContext(recipe_name="t", run_id="r")
+    return seen, lambda: src.fetch(ctx)
+
+
+@pytest.mark.parametrize("sqlstate", ["42883", "42804"])
+def test_postgres_type_mismatch_retries_with_untyped_str_params(
+    monkeypatch, tmp_path, sqlstate
+) -> None:
+    seen, fetch = _run_with_failing_first_read(monkeypatch, tmp_path, sqlstate)
+
+    assert list(fetch()["user_id"]) == ["u1"]
+    assert seen == [
+        {"since": "String", "n": "Integer"},
+        {"since": "NullType", "n": "Integer"},
+    ]
+
+
+def test_postgres_other_errors_are_not_retried(monkeypatch, tmp_path) -> None:
+    from recotem.datasource.base import DataSourceError
+
+    seen, fetch = _run_with_failing_first_read(monkeypatch, tmp_path, "42P01")
+
+    with pytest.raises(DataSourceError, match="42P01"):
+        fetch()
+    assert len(seen) == 1

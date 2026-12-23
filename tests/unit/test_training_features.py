@@ -899,8 +899,7 @@ def test_feature_side_fetch_receives_no_schema_column_context(items_csv: str) ->
 
     assert tables.enabled is True
     assert seen == [{"id_column": "item_id"}], (
-        "a feature table has no interaction columns to validate; "
-        f"got {seen!r}"
+        f"a feature table has no interaction columns to validate; got {seen!r}"
     )
 
 

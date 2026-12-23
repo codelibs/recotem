@@ -24,6 +24,12 @@ from recotem.training.lock import (
     recipe_lock,
 )
 
+# These tests fork on purpose (flock ownership across processes).  Python 3.15
+# warns when the test process already has threads from earlier tests.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
+
 
 @pytest.fixture(autouse=True)
 def _reset_warned_remote_paths():

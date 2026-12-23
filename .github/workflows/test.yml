@@ -91,7 +91,7 @@ jobs:
         # also satisfy Python 3.13 and 3.14 (non-free-threaded), plus dedicated
         # cp314t wheels for free-threaded builds.  Matrix below covers the
         # supported GIL builds.
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v7
 

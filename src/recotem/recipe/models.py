@@ -179,6 +179,10 @@ class ItemMetadataConfig(BaseModel, extra="forbid"):
     type: str = Field(pattern=r"^(csv|parquet)$")
     path: str
     sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    encoding: str | None = Field(
+        default=None,
+        description="Text encoding of a CSV file (utf-8 when unset)",
+    )
     fields: list[str] = Field(min_length=1)
     on_field_missing: str = Field(
         default="error",

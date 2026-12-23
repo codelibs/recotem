@@ -65,6 +65,11 @@ def compute_recipe_hash(recipe: Recipe) -> str:
     the same recipe content.
     """
     raw = recipe.model_dump(mode="json", by_alias=False)
+    # ``item_metadata.encoding`` is newer than artifacts already in service:
+    # leaving it out while unset keeps their recipe_hash matching.
+    metadata = raw.get("item_metadata")
+    if metadata and metadata.get("encoding") is None:
+        metadata.pop("encoding", None)
     normalised = normalize_paths_for_hash(raw)
     canonical = json.dumps(
         normalised,

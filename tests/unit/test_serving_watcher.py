@@ -338,6 +338,7 @@ def test_load_metadata_returns_dataframe_when_item_metadata_present(
     item_metadata.path = str(csv_path)
     item_metadata.item_id_column = "item_id"
     item_metadata.sha256 = None
+    item_metadata.encoding = None
     item_metadata.fields = ["title"]
     item_metadata.on_field_missing = "error"
 
@@ -444,6 +445,7 @@ def test_load_metadata_raises_on_missing_field_with_on_field_missing_error(
     item_metadata.path = str(csv_path)
     item_metadata.item_id_column = "item_id"
     item_metadata.sha256 = None
+    item_metadata.encoding = None
     item_metadata.fields = ["missing_column"]
     item_metadata.on_field_missing = "error"
 

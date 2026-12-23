@@ -404,6 +404,10 @@ class ArtifactWatcher(threading.Thread):
         # _scan_recipes_dir can skip calling load_recipe() on files whose mtime
         # has not changed since the last successful parse (W-7).
         self._yaml_mtime_cache: dict[Path, tuple[float, Any]] = {}
+        # Which file owns each recipe name, and the duplicates already warned
+        # about.
+        self._name_owner: dict[str, Path] = {}
+        self._skipped_duplicates: set[Path] = set()
 
     # ------------------------------------------------------------------
     # Public setup helpers (called by app.py before watcher.start())
@@ -770,6 +774,24 @@ class ArtifactWatcher(threading.Thread):
 
             found_names.add(recipe.name)
 
+            # One file owns a name.  A second file declaring it is skipped, as
+            # ``load_recipes_directory_lenient`` does at startup: otherwise a
+            # copied recipe rewrites the served recipe's body and output.path.
+            owner = self._name_owner.get(recipe.name)
+            if owner not in (None, yaml_file) and self._still_declares(
+                owner, recipe.name, yaml_files
+            ):
+                if yaml_file not in self._skipped_duplicates:
+                    self._skipped_duplicates.add(yaml_file)
+                    logger.warning(
+                        "recipe_duplicate_name_skipped",
+                        name=recipe.name,
+                        file=yaml_file.name,
+                    )
+                continue
+            self._name_owner[recipe.name] = yaml_file
+            self._skipped_duplicates.discard(yaml_file)
+
             # Always keep the path→name map current so that a later parse
             # failure on this file uses the authoritative name rather than
             # the file stem (M-6).  This is a cheap dict update on each scan.
@@ -907,6 +929,7 @@ class ArtifactWatcher(threading.Thread):
         # ``_yaml_path_to_name`` outlives a transient parse error on a
         # still-present file (those paths are in ``current_yaml_files``).
         current_yaml_files = set(yaml_files)
+        self._skipped_duplicates &= current_yaml_files
         stale_path_keys = [
             p for p in self._yaml_path_to_name if p not in current_yaml_files
         ]
@@ -921,6 +944,26 @@ class ArtifactWatcher(threading.Thread):
 
         if found_names != current_names:
             _metrics.set_active_recipes(self._registry.loaded_count())
+
+    def _still_declares(self, owner: Path, name: str, yaml_files: list[Path]) -> bool:
+        """Whether *owner* is still present and still the file for *name*.
+
+        A file that does not parse keeps its name, so a half-written edit does
+        not hand the served recipe to a duplicate.
+        """
+        from recotem.recipe.loader import load_recipe
+
+        if owner not in yaml_files:
+            return False
+        try:
+            cached = self._yaml_mtime_cache.get(owner)
+            if cached is not None and cached[0] == owner.stat().st_mtime:
+                return cached[1].name == name
+            return load_recipe(owner, recipes_root=self._recipes_dir).name == name
+        except (MemoryError, RecursionError):
+            raise
+        except Exception:
+            return True
 
     def _repoint_artifact(
         self, name: str, state: _RecipeWatchState, new_path: str

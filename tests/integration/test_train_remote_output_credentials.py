@@ -33,30 +33,6 @@ _BUCKET_URL = "s3://recotem-integration-test-no-such-bucket/model.recotem"
 runner = CliRunner()
 
 
-def _clear_aws_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every botocore credential source resolve to nothing.
-
-    Covers the env-var, shared-file and instance-metadata providers so the
-    chain terminates in ``NoCredentialsError`` instead of picking up whatever
-    the developer's or the CI runner's machine happens to have configured.
-    """
-    for var in (
-        "AWS_ACCESS_KEY_ID",
-        "AWS_SECRET_ACCESS_KEY",
-        "AWS_SESSION_TOKEN",
-        "AWS_PROFILE",
-        "AWS_ROLE_ARN",
-        "AWS_WEB_IDENTITY_TOKEN_FILE",
-        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
-        "AWS_CONTAINER_CREDENTIALS_FULL_URI",
-    ):
-        monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
-    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent/credentials")
-    monkeypatch.setenv("AWS_CONFIG_FILE", "/nonexistent/config")
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-
-
 def _write_interactions(path: Path) -> None:
     """A dataset large enough to train, so the run really reaches the write."""
     lines = ["user_id,item_id"]
@@ -95,7 +71,6 @@ def test_train_to_unauthenticated_bucket_exits_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Exit 8 with a message naming credentials, not exit 1 with a frame dump."""
-    _clear_aws_credentials(monkeypatch)
     monkeypatch.setenv("RECOTEM_SIGNING_KEYS", f"active:{_ACTIVE_KEY_HEX}")
 
     data_path = tmp_path / "interactions.csv"
@@ -128,7 +103,6 @@ def test_train_error_event_carries_recotem_code(
     from recotem.recipe.loader import load_recipe
     from recotem.training import pipeline as pipeline_mod
 
-    _clear_aws_credentials(monkeypatch)
     monkeypatch.setenv("RECOTEM_SIGNING_KEYS", f"active:{_ACTIVE_KEY_HEX}")
 
     data_path = tmp_path / "interactions.csv"

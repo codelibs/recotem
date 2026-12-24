@@ -127,6 +127,9 @@ See `https://recotem.org/2.2/docs/recipe-reference.html` for the full schema. Hi
   delimiter?, min_frequency?}` (`categorical` | `numerical` | `multi_label`).
   See `https://recotem.org/2.2/docs/recipe-reference.html#features`.
 
+The request field `candidate_items` (all four verbs) is an allow-list passed to
+irspack's ranker as `allowed_item_ids`; a new ranking path must pass it too.
+
 ## Artifact format
 
 Binary container `magic | version | reserved | kid | hmac | header_json | payload`.

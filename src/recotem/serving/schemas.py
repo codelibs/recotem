@@ -158,6 +158,26 @@ _FeatureValues = Annotated[
 ]
 
 
+# Allow-list of returnable items, shared by both single-request models (and so
+# by every batch element).  Capped like ``exclude_items``, which also equals the
+# largest ``limit``: a maximal list can fill a maximal response, and a full
+# batch stays at 256_000 ids.  Normalised to a sorted set here: irspack's ranker
+# would return a repeated id twice, and breaks score ties by the order it is
+# given, which must not be the client's.  Absent means unrestricted; ``[]``
+# means nothing is returnable.
+_CandidateItems = Annotated[
+    list[_ItemStr] | None,
+    Field(
+        max_length=1000,
+        description=(
+            "When supplied, only these item IDs may be returned. IDs the model "
+            "does not know are ignored."
+        ),
+    ),
+    AfterValidator(lambda v: None if v is None else sorted(set(v))),
+]
+
+
 class RecommendRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -171,6 +191,7 @@ class RecommendRequest(BaseModel):
         list[_ItemStr] | None,
         Field(max_length=1000, description="Item IDs to exclude from results"),
     ] = None
+    candidate_items: _CandidateItems = None
     # Cold-start profile (case A -- unknown user, features only). Ignored,
     # not rejected, for a KNOWN user_id: the learned embedding was fit to
     # their real interactions and strictly dominates a profile prior, so a
@@ -199,6 +220,7 @@ class RecommendRelatedRequest(BaseModel):
         list[_ItemStr] | None,
         Field(max_length=1000, description="Item IDs to exclude from results"),
     ] = None
+    candidate_items: _CandidateItems = None
     # Case B -- profile prior added to the ad-hoc seed-history solve.
     user_features: _FeatureValues | None = None
     # Case C -- feature values for seed items absent from training, keyed by

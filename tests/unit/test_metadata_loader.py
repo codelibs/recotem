@@ -1263,3 +1263,74 @@ def test_metadata_no_sha256_over_byte_cap_rejected(tmp_path: Path, monkeypatch) 
         "MetadataError message must mention RECOTEM_MAX_DOWNLOAD_BYTES"
     )
     assert exc_info.value.cause == "io"
+
+
+# ---------------------------------------------------------------------------
+# item_metadata.encoding
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("pinned", [False, True], ids=["plain", "sha256"])
+def test_encoding_reads_a_cp932_metadata_csv(tmp_path: Path, pinned: bool) -> None:
+    from recotem.recipe.models import ItemMetadataConfig
+
+    data = "item_id,title\ni1,①髙橋\n".encode("cp932")
+    csv_file = tmp_path / "meta.csv"
+    csv_file.write_bytes(data)
+    config = ItemMetadataConfig(
+        type="csv",
+        path=str(csv_file),
+        fields=["title"],
+        encoding="cp932",
+        sha256=hashlib.sha256(data).hexdigest() if pinned else None,
+    )
+
+    df = load_item_metadata(config, fields=["title"])
+
+    assert df.loc["i1", "title"] == "①髙橋"
+
+
+def _recipe_hash_with_metadata(tmp_path: Path, extra: str = "") -> str:
+    from recotem._recipe_hash import compute_recipe_hash
+    from recotem.recipe.loader import load_recipe
+
+    recipe = tmp_path / "r.yaml"
+    recipe.write_text(
+        f"""\
+name: meta_hash
+source:
+  type: csv
+  path: /data/interactions.csv
+schema:
+  user_column: user_id
+  item_column: item_id
+training:
+  algorithms: [TopPop]
+  n_trials: 1
+item_metadata:
+  type: csv
+  path: /data/items.csv
+  fields: [title]
+{extra}output:
+  path: /data/meta_hash.recotem
+"""
+    )
+    return compute_recipe_hash(load_recipe(recipe))
+
+
+def test_recipe_hash_is_unchanged_when_metadata_encoding_is_unset(
+    tmp_path: Path,
+) -> None:
+    """Artifacts written before the field existed must still match their recipe.
+
+    The digest was computed by the code that predates ``item_metadata.encoding``.
+    """
+    assert _recipe_hash_with_metadata(tmp_path) == (
+        "561da7324bcbbd746f3b699708b8bcf1e88b16efe046571b9bf5e500d1b5e1fe"
+    )
+
+
+def test_recipe_hash_covers_a_metadata_encoding_that_is_set(tmp_path: Path) -> None:
+    assert _recipe_hash_with_metadata(
+        tmp_path, "  encoding: cp932\n"
+    ) != _recipe_hash_with_metadata(tmp_path)

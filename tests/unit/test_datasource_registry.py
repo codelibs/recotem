@@ -348,6 +348,37 @@ def test_sql_import_error_hint_names_correct_extras() -> None:
             registry.get_source_types.cache_clear()
 
 
+@pytest.mark.parametrize(
+    ("name", "cls_name"), [("csv", "CSVSource"), ("parquet", "ParquetSource")]
+)
+def test_dependency_free_builtin_import_error_reports_the_cause(
+    name: str, cls_name: str
+) -> None:
+    """csv and parquet have no extra to install, so skipping them helps nobody.
+
+    A skip left the recipe failing later with "Unknown DataSource type 'csv'"
+    after a hint to install an extra that does not exist.
+    """
+    ep = MagicMock()
+    ep.name = name
+    ep.value = f"recotem.datasource.csv:{cls_name}"
+    ep.load.side_effect = ImportError("libfoo.so.1: cannot open shared object file")
+
+    with patch("recotem.datasource.registry.entry_points", return_value=[ep]):
+        from recotem.datasource import registry
+
+        registry.get_source_types.cache_clear()
+        try:
+            with pytest.raises(DataSourceError) as exc_info:
+                registry.get_source_types()
+        finally:
+            registry.get_source_types.cache_clear()
+
+    message = str(exc_info.value)
+    assert "libfoo.so.1: cannot open shared object file" in message
+    assert f"recotem[{name}]" not in message
+
+
 # ---------------------------------------------------------------------------
 # m9: clear_registry_cache() actually clears the LRU cache
 # ---------------------------------------------------------------------------

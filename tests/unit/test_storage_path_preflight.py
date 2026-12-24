@@ -23,6 +23,7 @@ operator's retry logic actually consumes.
 from __future__ import annotations
 
 import pytest
+from sqlalchemy.engine.url import make_url
 
 from recotem._exit_codes import (
     _EXIT_CONFIG,
@@ -37,6 +38,10 @@ from recotem.training.errors import TrainingError
 
 _SIGNING = "dev:" + "ab" * 32
 
+# SQLAlchemy 2.1 made psycopg 3, which the `postgres` extra installs, the
+# default for a bare `postgresql://`; before that it was psycopg2.
+_PG_BARE_IS_PSYCOPG2 = make_url("postgresql://h/db").get_driver_name() == "psycopg2"
+
 # Spellings that must be ACCEPTED: the two always-available forms, plus every
 # dialect+driver combination the installed extras really provide.
 ACCEPTED = [
@@ -49,6 +54,7 @@ ACCEPTED = [
     "sqlite:///tmp/optuna.db",
     "sqlite:////abs/optuna.db",
     "postgresql+psycopg://host/db",
+    *([] if _PG_BARE_IS_PSYCOPG2 else ["postgresql://host/db"]),
     "mysql+pymysql://host/db",
     # Accepted, and correctly so: `mariadb` is a supported dialect and pymysql
     # is installed, so nothing about this URL is unusable.  On a tree without
@@ -72,7 +78,11 @@ REFUSED = [
     ("mssql+pyodbc://host/db", "unsupported dialect"),
     ("cockroachdb://host/db", "unsupported dialect"),
     # --- defect 2: failed inside Optuna with an unhelpful message ------
-    ("postgresql://host/db", "postgresql+psycopg://"),
+    *(
+        [("postgresql://host/db", "postgresql+psycopg://")]
+        if _PG_BARE_IS_PSYCOPG2
+        else []
+    ),
     ("postgres://host/db", "removed"),
     ("mysql://host/db", "mysql+pymysql://"),
     ("postgresql+psycopg2://host/db", "psycopg2"),
@@ -328,7 +338,7 @@ def test_preflight_opens_no_network_connection() -> None:
 # is, on its own, advice they have already followed.  The message has to name
 # the missing package too.
 _EXTRA_BY_DSN = [
-    ("postgresql://h/db", "recotem[postgres]"),
+    *([("postgresql://h/db", "recotem[postgres]")] if _PG_BARE_IS_PSYCOPG2 else []),
     ("postgresql+psycopg2://h/db", "recotem[postgres]"),
     ("mysql://h/db", "recotem[mysql]"),
     ("mariadb://h/db", "recotem[mysql]"),

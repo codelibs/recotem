@@ -71,6 +71,10 @@ logger = structlog.get_logger(__name__)
 
 _MAX_CONCURRENT_STATS = 16
 
+#: Start of the ``last_load_error`` written when the recipes directory cannot
+#: be listed.  Recovery recognises its own annotation by it.
+_SCAN_FAILED_PREFIX = "recipes-dir scan failed: "
+
 # Sentinel used by build_initial_states to mark a recipe whose first stat
 # raised an unexpected error (not just FileNotFoundError).  Distinct from
 # ``None`` (file missing / not yet observed) so that the watcher's
@@ -408,6 +412,9 @@ class ArtifactWatcher(threading.Thread):
         # about.
         self._name_owner: dict[str, Path] = {}
         self._skipped_duplicates: set[Path] = set()
+        # The last_load_error each entry carried before a recipes-dir scan
+        # failure overwrote it, put back once the directory is readable again.
+        self._errors_before_scan_failure: dict[str, str | None] = {}
 
     # ------------------------------------------------------------------
     # Public setup helpers (called by app.py before watcher.start())
@@ -658,8 +665,12 @@ class ArtifactWatcher(threading.Thread):
             # Immediately mark every known recipe's load error so /health
             # surfaces the scan failure right away rather than waiting for
             # _unhealthy_threshold ticks (W-6).
-            scan_error_msg = f"recipes-dir scan failed: {exc}"
+            scan_error_msg = f"{_SCAN_FAILED_PREFIX}{exc}"
             for _name in list(self._states.keys()):
+                entry = self._registry.get(_name)
+                error = None if entry is None else entry.last_load_error
+                if not (error or "").startswith(_SCAN_FAILED_PREFIX):
+                    self._errors_before_scan_failure[_name] = error
                 self._registry.set_load_error(_name, scan_error_msg)
                 # W2: also bump the artifact-load-failure counter per recipe
                 # so Prometheus alerts on dir-scan failures can be expressed
@@ -667,6 +678,7 @@ class ArtifactWatcher(threading.Thread):
                 _metrics.inc_artifact_load_failure(_name, reason="dir_scan")
             return
 
+        self._retract_scan_errors()
         current_names = set(self._states.keys())
         found_names: set[str] = set()
 
@@ -944,6 +956,20 @@ class ArtifactWatcher(threading.Thread):
 
         if found_names != current_names:
             _metrics.set_active_recipes(self._registry.loaded_count())
+
+    def _retract_scan_errors(self) -> None:
+        """Undo the scan-failure annotations after a scan that succeeded.
+
+        Nothing else would: an unchanged recipe and artifact take the fast
+        paths, so only the next artifact load replaced the entry.
+        """
+        for name, previous in self._errors_before_scan_failure.items():
+            entry = self._registry.get(name)
+            if entry is not None and (entry.last_load_error or "").startswith(
+                _SCAN_FAILED_PREFIX
+            ):
+                self._registry.set_load_error(name, previous)
+        self._errors_before_scan_failure.clear()
 
     def _still_declares(self, owner: Path, name: str, yaml_files: list[Path]) -> bool:
         """Whether *owner* is still present and still the file for *name*.

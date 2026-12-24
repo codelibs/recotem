@@ -1219,3 +1219,27 @@ def test_network_policy_namespace_selector_alone_admits_that_namespace() -> None
             "ports": [{"port": 8080, "protocol": "TCP"}],
         }
     ]
+
+
+# ---------------------------------------------------------------------------
+# Helm chart: managed recipes ConfigMap
+# ---------------------------------------------------------------------------
+
+
+@requires_helm
+def test_managed_recipes_configmap_is_restored_by_rollback() -> None:
+    """A hook resource is outside the release, so a rollback must run its hook.
+
+    Without ``pre-rollback`` the Deployment went back a revision while the
+    ConfigMap kept the newer recipes.
+    """
+    docs = _load_all_strict(
+        _helm_template(
+            "recipes.configMap.managed=true",
+            "recipes.configMap.data.news\\.yaml=name: news",
+        )
+    )
+
+    (configmap,) = [d for d in docs if d.get("kind") == "ConfigMap"]
+    hooks = configmap["metadata"]["annotations"]["helm.sh/hook"].split(",")
+    assert {"pre-install", "pre-upgrade", "pre-rollback"} <= set(hooks)

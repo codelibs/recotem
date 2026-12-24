@@ -7,7 +7,10 @@ metadata:
   labels:
     {{- include "recotem.labels" . | nindent 4 }}
   annotations:
-    helm.sh/hook: pre-install,pre-upgrade
+    # pre-rollback: a hook resource is not part of the release, so without it
+    # `helm rollback` keeps the newer recipes.  A rollback runs the hooks
+    # stored with the target revision.
+    helm.sh/hook: pre-install,pre-upgrade,pre-rollback
     helm.sh/hook-weight: "-5"
 data:
   {{- range $filename, $content := .Values.recipes.configMap.data }}

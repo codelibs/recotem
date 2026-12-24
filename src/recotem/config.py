@@ -31,6 +31,10 @@ Environment variables:
   RECOTEM_STARTUP_PARALLELISM  Number of parallel threads used to load
                                  artifacts at startup (default min(recipes, 8);
                                  clamped 1–32)
+  RECOTEM_BQ_TIMEOUT_SECONDS   How long one BigQuery wait (job submission,
+                                 query execution, a REST result page) may
+                                 take (default unset = client library's
+                                 deadlines; 0 = unset; max 86400)
   RECOTEM_MAX_SQL_ROWS         Hard cap on rows returned by the SQL source
                                  (default 50_000_000; clamped [1_000, 500_000_000])
   RECOTEM_SQL_ALLOW_PRIVATE    Truthy (1/true/yes/on) opts the SQL source into
@@ -569,6 +573,16 @@ def get_max_download_bytes() -> int:
         _MIN_DOWNLOAD_BYTES,
         _MAX_DOWNLOAD_BYTES,
     )
+
+
+def get_bq_timeout_seconds() -> int | None:
+    """Return RECOTEM_BQ_TIMEOUT_SECONDS capped at 86400, or None if unset.
+
+    Zero and negative values mean "off" and count as unset.  None leaves the
+    BigQuery client library's own retry deadlines in force.
+    """
+    value = _clamped_int_env("RECOTEM_BQ_TIMEOUT_SECONDS", 0, 0, 86_400)
+    return value or None
 
 
 def get_http_timeout_seconds() -> int:

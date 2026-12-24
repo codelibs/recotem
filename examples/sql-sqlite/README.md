@@ -55,6 +55,7 @@ export RECOTEM_RECIPE_DB_DSN="mysql+pymysql://user:pass@localhost/mydb"
 Install the matching extra first:
 
 ```bash
-uv add 'recotem[postgres]'   # psycopg3
-uv add 'recotem[mysql]'      # PyMySQL
+uv sync --extra postgres   # PostgreSQL (psycopg 3)
+# or
+uv sync --extra mysql      # MySQL (PyMySQL)
 ```

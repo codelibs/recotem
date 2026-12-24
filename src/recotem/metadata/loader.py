@@ -112,6 +112,9 @@ def load_item_metadata(
         ``item_id_column`` : ``str``
             Name of the column that holds item identifiers.
 
+        and optionally ``sha256`` and ``encoding`` (CSV text encoding,
+        ``utf-8`` when unset).
+
     fields:
         Non-empty list of column names to retain.  The item-id column is
         always read but is not included in *fields* — it becomes the index.
@@ -151,11 +154,14 @@ def load_item_metadata(
     path: str = getattr(config, "path", "")
     item_id_col: str = config.item_id_column
     sha256: str | None = getattr(config, "sha256", None)
+    encoding: str = getattr(config, "encoding", None) or "utf-8"
 
     # -----------------------------------------------------------------------
     # Read file
     # -----------------------------------------------------------------------
-    df = _read_file(file_type, path, sha256=sha256, recipe_name=recipe_name)
+    df = _read_file(
+        file_type, path, sha256=sha256, recipe_name=recipe_name, encoding=encoding
+    )
 
     # -----------------------------------------------------------------------
     # Validate item-id column exists
@@ -344,6 +350,7 @@ def _read_file(
     *,
     sha256: str | None = None,
     recipe_name: str | None = None,
+    encoding: str = "utf-8",
 ) -> pd.DataFrame:
     """Read a CSV or Parquet file via fsspec/pandas.
 
@@ -391,7 +398,7 @@ def _read_file(
                     f"metadata sha256 verification failed for {safe_path!r}: {exc}",
                     cause="http_fetch",
                 ) from exc
-        return _parse_bytes(file_type, data, safe_path)
+        return _parse_bytes(file_type, data, safe_path, encoding)
 
     # Enforce RECOTEM_MAX_DOWNLOAD_BYTES on local and object-store paths before
     # reading any bytes.  HTTP/HTTPS paths are already capped during streaming
@@ -441,7 +448,7 @@ def _read_file(
                 f"metadata sha256 verification failed for {safe_path!r}: {exc}",
                 cause="integrity",
             ) from None
-        return _parse_bytes(file_type, data, safe_path)
+        return _parse_bytes(file_type, data, safe_path, encoding)
 
     # Non-sha256 non-network path: read fully into memory via fh.read(cap+1) so
     # the byte cap is enforced as a second line of defence after check_size_cap.
@@ -466,10 +473,12 @@ def _read_file(
             f"({cap}) — increase the cap or split the file.",
             cause="io",
         )
-    return _parse_bytes(file_type, raw_bytes, safe_path)
+    return _parse_bytes(file_type, raw_bytes, safe_path, encoding)
 
 
-def _parse_bytes(file_type: str, data: bytes, safe_path: str) -> pd.DataFrame:
+def _parse_bytes(
+    file_type: str, data: bytes, safe_path: str, encoding: str
+) -> pd.DataFrame:
     """Parse already-fetched bytes as CSV or Parquet."""
     if file_type == "parquet":
         try:
@@ -483,7 +492,9 @@ def _parse_bytes(file_type: str, data: bytes, safe_path: str) -> pd.DataFrame:
             ) from exc
     try:
         # keep_default_na=False: see comment in _read_file above.
-        return pd.read_csv(BytesIO(data), dtype=str, keep_default_na=False)
+        return pd.read_csv(
+            BytesIO(data), dtype=str, keep_default_na=False, encoding=encoding
+        )
     except (MemoryError, RecursionError):
         raise
     except Exception as exc:

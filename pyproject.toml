@@ -171,6 +171,8 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# pytest-asyncio 1.5 warns when this is unset, which `error` below makes fatal.
+asyncio_default_fixture_loop_scope = "function"
 # Slow tests are excluded by default to keep local and CI runs fast.
 # Override with: uv run pytest -m slow --override-ini='addopts='
 # or:            uv run pytest --override-ini='addopts=' (runs everything)
@@ -180,6 +182,8 @@ markers = [
 ]
 filterwarnings = [
     "error",
+    # starlette's TestClient still uses the alias anyio 4.16 deprecated.
+    "ignore:The anyio.abc.BlockingPortal alias:DeprecationWarning:starlette.testclient",
     "ignore::DeprecationWarning:google.*",
     "ignore::pydantic.warnings.PydanticDeprecatedSince20",
     "ignore::DeprecationWarning:irspack.*",

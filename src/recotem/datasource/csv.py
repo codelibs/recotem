@@ -725,7 +725,9 @@ def _probe_fsspec_path(path: str, *, kind: str) -> None:
         try:
             assert_host_public(path, allow_private=get_http_allow_private())
         except HttpFetchError as exc:
-            raise DataSourceError(f"{kind} HTTP probe refused: {exc}") from exc
+            raise DataSourceError(
+                f"{kind} HTTP probe refused: {escape_control_chars(str(exc))}"
+            ) from exc
         # Full byte-content validation (sha256, byte cap, redirect policy) runs
         # at fetch time. Skipping fsspec.exists() here keeps `recotem validate`
         # from bypassing _http_fetch's controls (CVE-class SSRF guard).
@@ -738,17 +740,22 @@ def _probe_fsspec_path(path: str, *, kind: str) -> None:
             "fsspec is required for path probing. Install it with: pip install recotem"
         ) from exc
 
+    safe_path = _log_safe_path(path)
     try:
         fs, resolved = fsspec.core.url_to_fs(path)
     except Exception as exc:
         raise DataSourceError(
-            f"{kind} path {path!r} could not be resolved: {exc}"
+            f"{kind} path '{safe_path}' could not be resolved: "
+            f"{escape_control_chars(str(exc))}"
         ) from exc
 
     try:
         if not fs.exists(resolved):
-            raise DataSourceError(f"{kind} file not found: {path}")
+            raise DataSourceError(f"{kind} file not found: {safe_path}")
     except DataSourceError:
         raise
     except Exception as exc:
-        raise DataSourceError(f"Failed to probe {kind} path {path!r}: {exc}") from exc
+        raise DataSourceError(
+            f"Failed to probe {kind} path '{safe_path}': "
+            f"{escape_control_chars(str(exc))}"
+        ) from exc

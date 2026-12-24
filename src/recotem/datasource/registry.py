@@ -73,12 +73,14 @@ def get_source_types() -> dict[str, type]:
             cls = ep.load()
         except ImportError as exc:
             # Gracefully skip builtin optional sources whose extras are not
-            # installed.  Third-party plugins or other (non-ImportError)
-            # failures remain fatal so operators notice broken plugin installs.
-            if ep.value.startswith("recotem.datasource."):
-                hint = _BUILTIN_INSTALL_HINTS.get(
-                    ep.name, f"install recotem[{ep.name}]"
-                )
+            # installed.  Third-party plugins, csv / parquet (which have no
+            # extra to install), and other (non-ImportError) failures are fatal
+            # so operators see the cause of a broken install.
+            needs_no_extra = (
+                ep.name in _FALLBACK_BUILTINS and ep.name not in _BUILTIN_INSTALL_HINTS
+            )
+            if ep.value.startswith("recotem.datasource.") and not needs_no_extra:
+                hint = _BUILTIN_INSTALL_HINTS.get(ep.name)
                 logger.warning(
                     "datasource_builtin_skipped",
                     type_name=ep.name,

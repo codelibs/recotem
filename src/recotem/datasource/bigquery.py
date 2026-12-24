@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import structlog
@@ -16,6 +17,12 @@ if TYPE_CHECKING:
     import pandas as pd
 
 logger = structlog.get_logger(__name__)
+
+# The ``FetchContext.extra`` keys that name an id column.
+_ID_COLUMN_KEYS = ("user_column", "item_column", "id_column")
+
+# float64 holds every integer exactly only below this.
+_MAX_EXACT_INT = 2**53
 
 _STORAGE_EXTRA_HINT = (
     "Install it with: pip install recotem[bigquery] "
@@ -91,6 +98,44 @@ def _query_limits() -> dict[str, Any]:
     if limits:
         limits["job_retry"] = None
     return limits
+
+
+def _spell_id(value: Decimal | float) -> str:
+    """Return one NUMERIC / BIGNUMERIC / FLOAT64 id as text."""
+    if isinstance(value, Decimal):
+        # Not ``normalize()``: it rounds to the context's 28 digits.
+        text = format(value, "f")
+        return text.rstrip("0").rstrip(".") if "." in text else text
+    if value.is_integer() and abs(value) < _MAX_EXACT_INT:
+        return str(int(value))
+    return str(value)
+
+
+def _spell_numeric_ids(ids: pd.Series) -> pd.Series:
+    """Return a NUMERIC, BIGNUMERIC or FLOAT64 id column as text, nulls kept.
+
+    ``str`` would give ``507.000000000`` (NUMERIC) or ``533.0`` (FLOAT64), which
+    matches no id a client sends.  Any other column is returned unchanged.
+    """
+    import pandas as pd  # noqa: PLC0415
+
+    is_float = pd.api.types.is_float_dtype(ids.dtype)
+    if not is_float and pd.api.types.infer_dtype(ids, skipna=True) != "decimal":
+        return ids
+    present = ids.notna()
+    if is_float:
+        values = ids[present]
+        rounded = (values.abs() >= _MAX_EXACT_INT) & (values.abs() != float("inf"))
+        if rounded.any():
+            logger.warning(
+                "id_column_precision_lost",
+                column=ids.name,
+                hint="ids this large are already rounded in FLOAT64; "
+                "store them as INT64 or STRING in the table",
+            )
+    out = pd.Series(None, index=ids.index, name=ids.name, dtype=object)
+    out[present] = [_spell_id(v) for v in ids[present]]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -560,6 +605,11 @@ class BigQuerySource:
                 raise DataSourceError(
                     f"Failed to download BigQuery results: {exc}"
                 ) from exc
+
+        for key in _ID_COLUMN_KEYS:
+            column = ctx.extra.get(key)
+            if column in df.columns:
+                df[column] = _spell_numeric_ids(df[column])
 
         logger.info(
             "bigquery_source_fetch_done",

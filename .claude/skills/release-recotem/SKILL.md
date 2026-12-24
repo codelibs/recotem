@@ -470,6 +470,9 @@ post-release:
   traps they avoid, are in `references/version-locations.md`
   ("Documentation-site URLs"). `check-release-tag.sh` refuses the *next* tag if
   this is skipped, so a miss surfaces a whole cycle later, at the worst moment.
+- **Move the bare `X.Y/` directory references in `CLAUDE.md`** (the
+  `recotem-docs` paths a doc fix goes to) along with the URLs. They are not
+  URLs, so neither the commands above nor `check-release-tag.sh` sees them.
 - **Never tag a dev version.** Publishing is triggered by *tags*, not by version
   strings. A `.dev0` version in `pyproject.toml` is inert on its own, but
   pushing a `v2.1.0.dev0` tag *does* fire `publish.yml` (whose filter is `v*`)

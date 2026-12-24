@@ -12,7 +12,7 @@ If you discover a security vulnerability in Recotem, please report it responsibl
 
 **Do NOT open a public GitHub issue for security vulnerabilities.**
 
-Instead, please send an email or create a private security advisory through GitHub:
+Instead, create a private security advisory through GitHub:
 
 1. Go to the repository's **Security** tab
 2. Click **Report a vulnerability**
@@ -34,10 +34,11 @@ Instead, please send an email or create a private security advisory through GitH
 ### Scope
 
 The following are in scope:
-- Backend API authentication and authorization bypasses
-- SQL injection, XSS, CSRF vulnerabilities
-- Insecure deserialization
-- Path traversal in file upload/download
+- API-key authentication bypasses on the serving API
+- Artifact signature bypasses and insecure deserialization of artifacts
+- SQL injection or environment-variable injection through recipes or requests
+- SSRF or path traversal through recipe or artifact paths
+- Secrets or credentials exposed in logs or responses
 - Docker container escape vectors
 
 The following are out of scope:

@@ -8,8 +8,10 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
 # Aggregate ``limit`` cap across all sub-requests in a single batch call.
-# Documented in https://recotem.org/2.2/docs/serving-api.html. Bounds total candidate work per HTTP
+# Documented in https://recotem.org/2.2/docs/serving-api.html. Bounds the items returned per HTTP
 # request so a 256-element batch cannot demand 256_000 items in one go.
+# ``exclude_items`` adds ranker work beyond it, at most its own 1000-id cap per
+# element (about 1 ms each).
 BATCH_AGGREGATE_LIMIT = 5000
 
 # Aggregate cold-seed cap across all sub-requests in a single
@@ -158,6 +160,12 @@ _FeatureValues = Annotated[
 ]
 
 
+_EXCLUDE_ITEMS_DESCRIPTION = (
+    "Item IDs to exclude from results. The next best items take their place, "
+    "so fewer than `limit` are returned only when not enough other items are "
+    "eligible. IDs the model does not know are ignored."
+)
+
 # Allow-list of returnable items, shared by both single-request models (and so
 # by every batch element).  Capped like ``exclude_items``, which also equals the
 # largest ``limit``: a maximal list can fill a maximal response, and a full
@@ -189,7 +197,7 @@ class RecommendRequest(BaseModel):
     ] = 10
     exclude_items: Annotated[
         list[_ItemStr] | None,
-        Field(max_length=1000, description="Item IDs to exclude from results"),
+        Field(max_length=1000, description=_EXCLUDE_ITEMS_DESCRIPTION),
     ] = None
     candidate_items: _CandidateItems = None
     # Cold-start profile (case A -- unknown user, features only). Ignored,
@@ -218,7 +226,7 @@ class RecommendRelatedRequest(BaseModel):
     ] = 10
     exclude_items: Annotated[
         list[_ItemStr] | None,
-        Field(max_length=1000, description="Item IDs to exclude from results"),
+        Field(max_length=1000, description=_EXCLUDE_ITEMS_DESCRIPTION),
     ] = None
     candidate_items: _CandidateItems = None
     # Case B -- profile prior added to the ad-hoc seed-history solve.

@@ -2616,7 +2616,7 @@ def test_serve_eaddrinuse_oserror_exits_8(tmp_path: Path, monkeypatch) -> None:
     a configuration problem (wrong port, wrong address, missing privileges).
     These map to _EXIT_CONFIG (8).
 
-    NOTE: uvicorn 0.50–0.51 never actually propagates a bind ``OSError`` out of
+    NOTE: uvicorn 0.50 and later never actually propagates a bind ``OSError`` out of
     ``uvicorn.run`` — it exits with ``SystemExit(STARTUP_FAILURE)`` instead (see
     ``test_serve_uvicorn_startup_failure_systemexit_exits_8``).  This test
     therefore covers the ``except OSError`` branch as *defence in depth*: the

@@ -455,7 +455,7 @@ def serve(
         raise typer.Exit(code=_EXIT_UNKNOWN) from exc
     except OSError as exc:
         # Retained as defence in depth.  Unreachable for the standard
-        # host/port bind path on uvicorn 0.50–0.51 (see the SystemExit branch
+        # host/port bind path on uvicorn 0.50 and later (see the SystemExit branch
         # above), but the supported range is wide and a future uvicorn could
         # propagate the OSError instead of calling sys.exit; keeping this
         # branch means the contract holds either way.

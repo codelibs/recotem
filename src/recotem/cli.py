@@ -917,6 +917,7 @@ def validate(
                 "user_column": loaded_recipe.schema_.user_column,
                 "item_column": loaded_recipe.schema_.item_column,
                 "time_column": loaded_recipe.schema_.time_column,
+                "weight_column": loaded_recipe.schema_.weight_column,
             },
         )
         with _datasource_layer("Schema column probe"):

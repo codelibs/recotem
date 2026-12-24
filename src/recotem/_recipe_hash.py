@@ -83,6 +83,10 @@ def compute_recipe_hash(recipe: Recipe) -> str:
     # A serving-only setting: it cannot change the model, so hashing it would
     # ask for a retrain that changes nothing.
     raw.pop("on_unknown_user", None)
+    # An unset optional key added after artifacts were already in the field is
+    # left out, so that existing recipes keep their hash.
+    if raw["schema_"]["weight_column"] is None:
+        del raw["schema_"]["weight_column"]
     normalised = normalize_paths_for_hash(raw)
     canonical = json.dumps(
         normalised,

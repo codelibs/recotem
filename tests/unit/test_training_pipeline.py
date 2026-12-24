@@ -2944,6 +2944,7 @@ def test_fetch_data_passes_schema_columns_to_source_via_ctx_extra(
         "user_column": "user_id",
         "item_column": "item_id",
         "time_column": None,
+        "weight_column": None,
     }, f"interaction fetch must carry the schema columns; got {seen[0].extra!r}"
 
 

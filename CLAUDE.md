@@ -120,6 +120,10 @@ See `https://recotem.org/2.2/docs/recipe-reference.html` for the full schema. Hi
 - Optional top-level `on_unknown_user: popular` answers an unknown user with the
   most popular items instead of 404 `UNKNOWN_USER`. Serving-only, so it is
   left out of `recipe_hash`.
+- Optional `schema.weight_column` (finite, `> 0`) weights the search and final
+  matrices alike; `dedup: none` sums repeats; BPRFM ignores weights. irspack's
+  splitters cannot carry values, so `training/split.py` writes them afterwards.
+  An unset key is left out of `recipe_hash` (`_recipe_hash.py`).
 - Optional `features:` block (sibling to `source:` / `item_metadata:`) turns
   on feature-aware iALS — no separate flag. `features.item` / `features.user`
   each declare a `source` (same datasource registry as the top-level

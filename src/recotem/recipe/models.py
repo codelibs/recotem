@@ -57,6 +57,29 @@ class SchemaConfig(BaseModel, extra="forbid"):
             "Omitting this field for a numeric time_column raises a TrainingError."
         ),
     )
+    weight_column: str | None = Field(
+        default=None,
+        description=(
+            "Numeric column holding each interaction's weight; every value "
+            "must be finite and greater than 0. With cleansing.dedup 'none' the "
+            "weights of a repeated (user, item) pair are summed. BPRFM ignores "
+            "weights."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _validate_weight_column_is_distinct(self) -> SchemaConfig:
+        """An id or timestamp column would parse as numbers and train silently."""
+        if self.weight_column is not None and self.weight_column in (
+            self.user_column,
+            self.item_column,
+            self.time_column,
+        ):
+            raise ValueError(
+                f"weight_column {self.weight_column!r} is already used as the "
+                "user, item or time column"
+            )
+        return self
 
 
 class CleansingConfig(BaseModel, extra="forbid"):
@@ -512,6 +535,30 @@ class Recipe(BaseModel, extra="forbid"):
                 "feature-capable algorithm. Feature-aware training requires "
                 "IALS. Either add IALS to training.algorithms or remove the "
                 "features block."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_weight_algorithms(self) -> Recipe:
+        """Reject a weight_column that no listed algorithm would use."""
+        if self.schema_.weight_column is None:
+            return self
+        from recotem.training.algorithms import (  # noqa: PLC0415
+            crashes_with_weights,
+            ignores_weights,
+        )
+
+        if any(crashes_with_weights(a) for a in self.training.algorithms):
+            raise ValueError(
+                "schema.weight_column cannot be used with DenseSLIM: large "
+                "weights can crash the process inside scipy. Remove DenseSLIM "
+                "from training.algorithms or remove weight_column."
+            )
+        if all(ignores_weights(a) for a in self.training.algorithms):
+            raise ValueError(
+                "schema.weight_column is set but every algorithm in "
+                "training.algorithms ignores weights (BPRFM). Add another "
+                "algorithm or remove weight_column."
             )
         return self
 

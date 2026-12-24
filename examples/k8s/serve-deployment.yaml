@@ -52,9 +52,9 @@ spec:
       # have been deprecated since Kubernetes 1.13 and nothing here reads
       # them.
       enableServiceLinks: false
-      # terminationGracePeriodSeconds must be >= RECOTEM_DRAIN_SECONDS + 5.
-      # Default RECOTEM_DRAIN_SECONDS=30, so 35 is the minimum recommended value.
-      terminationGracePeriodSeconds: 35
+      # terminationGracePeriodSeconds must be >= the preStop sleep (5) +
+      # RECOTEM_DRAIN_SECONDS (30) + 5.
+      terminationGracePeriodSeconds: 40
       # Spread replicas across nodes for availability.
       #
       # whenUnsatisfiable is ScheduleAnyway, not DoNotSchedule, because these
@@ -146,6 +146,13 @@ spec:
                 secretKeyRef:
                   name: recotem-auth
                   key: RECOTEM_SIGNING_KEYS
+
+          # The pause lets kube-proxy finish removing this pod from the Service
+          # before SIGTERM, so a rolling update does not refuse connections.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
 
           ports:
             - name: http

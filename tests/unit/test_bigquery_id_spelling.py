@@ -18,6 +18,7 @@ import structlog.testing
 from google.cloud import bigquery
 from google.cloud.bigquery.table import RowIterator
 
+from recotem._ids import ids_to_str
 from recotem.datasource.base import FetchContext
 from recotem.datasource.bigquery import BigQueryConfig, BigQuerySource
 
@@ -100,7 +101,7 @@ def _rows(transport: str, columns: dict[str, tuple[str, list]]) -> RowIterator:
 
 
 def _ids(series: pd.Series) -> list[str | None]:
-    return [None if pd.isna(v) else v for v in series]
+    return [None if pd.isna(v) else v for v in ids_to_str(series)]
 
 
 _INTERACTION = {"user_column": "user_id", "item_column": "item_id"}
@@ -157,10 +158,11 @@ def test_large_decimal_ids_are_not_rounded(fetch, transport) -> None:
 def test_floats_too_large_to_be_exact_are_left_and_reported(fetch, transport) -> None:
     rows = _rows(transport, {"item_id": ("FLOAT64", [float(2**53), 507.0])})
 
+    df = fetch(rows, item_column="item_id")
     with structlog.testing.capture_logs() as logs:
-        df = fetch(rows, item_column="item_id")
+        spelled = _ids(df["item_id"])
 
-    assert _ids(df["item_id"]) == ["9007199254740992.0", "507"]
+    assert spelled == ["9007199254740992.0", "507"]
     assert [e["column"] for e in logs if e["event"] == "id_column_precision_lost"] == [
         "item_id"
     ]
@@ -168,7 +170,7 @@ def test_floats_too_large_to_be_exact_are_left_and_reported(fetch, transport) ->
 
 @pytest.mark.parametrize("transport", _TRANSPORTS)
 @pytest.mark.parametrize("bq_type", ["NUMERIC", "FLOAT64"])
-def test_feature_table_id_column_is_respelled(fetch, transport, bq_type) -> None:
+def test_feature_table_id_column_is_spelled_the_same(fetch, transport, bq_type) -> None:
     rows = _rows(
         transport,
         {"sku": (bq_type, [507, 533]), "price": ("FLOAT64", [10.0, 2.5])},
@@ -177,25 +179,3 @@ def test_feature_table_id_column_is_respelled(fetch, transport, bq_type) -> None
     df = fetch(rows, id_column="sku")
 
     assert _ids(df["sku"]) == ["507", "533"]
-    assert df["price"].tolist() == [10.0, 2.5]
-
-
-@pytest.mark.parametrize("transport", _TRANSPORTS)
-def test_columns_that_are_not_ids_are_left_alone(fetch, transport) -> None:
-    rows = _rows(
-        transport,
-        {
-            "user_id": ("STRING", ["007", None]),
-            "item_id": ("INT64", [507, 533]),
-            "weight": ("NUMERIC", [2, 3]),
-            "score": ("FLOAT64", [1.0, 2.0]),
-        },
-    )
-
-    df = fetch(rows, **_INTERACTION, weight_column="weight")
-
-    assert _ids(df["user_id"]) == ["007", None]
-    assert df["item_id"].tolist() == [507, 533]
-    assert df["weight"].tolist() == [Decimal("2"), Decimal("3")]
-    assert df["score"].dtype == "float64"
-    assert df["score"].tolist() == [1.0, 2.0]

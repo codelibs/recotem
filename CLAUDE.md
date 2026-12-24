@@ -179,8 +179,8 @@ Binary container `magic | version | reserved | kid | hmac | header_json | payloa
   https://recotem.org from
   [codelibs/recotem-docs](https://github.com/codelibs/recotem-docs), expected at
   `../recotem-docs`. When a change alters documented behaviour, the doc fix is a
-  PR there, against the in-development version directory (`2.1/docs/…`,
-  `2.1/guide/…`) **and its `2.1/ja/…` twin** — that site ships both languages.
+  PR there, against the in-development version directory (`2.2/docs/…`,
+  `2.2/guide/…`) **and its `2.2/ja/…` twin** — that site ships both languages.
 - **Links to it are versioned**: `https://recotem.org/2.2/docs/<page>`. The
   segment is MAJOR.MINOR, and it is bumped in this repo at the **dev bump**, not
   at release. `.github/scripts/check-release-tag.sh` refuses a tag whose version
@@ -199,8 +199,8 @@ Binary container `magic | version | reserved | kid | hmac | header_json | payloa
   written at release time from `git log vPREV..main`. A PR does not add a
   changelog entry.
 - Operator-facing upgrade steps go in the recotem-docs page published at
-  https://recotem.org/2.2/docs/upgrading.html (edit `2.1/docs/upgrading.md` and
-  `2.1/ja/docs/upgrading.md` there), under a `## <prev> → <this>` heading — that
+  https://recotem.org/2.2/docs/upgrading.html (edit `2.2/docs/upgrading.md` and
+  `2.2/ja/docs/upgrading.md` there), under a `## <prev> → <this>` heading — that
   page outlives the release notes.
 
 ## Conventions
@@ -281,7 +281,7 @@ Operator-facing version: https://recotem.org/2.2/docs/environment-variables.html
 
 ## Reference docs
 
-All published at https://recotem.org — source in `../recotem-docs`, under `2.1/`.
+All published at https://recotem.org — source in `../recotem-docs`, under `2.2/`.
 
 - Getting started: https://recotem.org/2.2/guide/
 - Operations runbook: https://recotem.org/2.2/docs/operations.html

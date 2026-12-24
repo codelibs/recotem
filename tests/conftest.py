@@ -61,6 +61,31 @@ def _allow_loopback_http_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _isolate_aws_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide the machine's AWS credentials from every test.
+
+    s3fs caches filesystem instances across tests, so without this one test
+    that opens an ``s3://`` path with a developer's credentials hands them to
+    every later test, including ones that write.  Covers the env-var,
+    shared-file, container and instance-metadata providers.
+    """
+    for var in (
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_PROFILE",
+        "AWS_ROLE_ARN",
+        "AWS_WEB_IDENTITY_TOKEN_FILE",
+        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent/credentials")
+    monkeypatch.setenv("AWS_CONFIG_FILE", "/nonexistent/config")
+
+
+@pytest.fixture(autouse=True)
 def _reset_warning_capture():
     """Keep ``logging.captureWarnings`` state from leaking between tests.
 

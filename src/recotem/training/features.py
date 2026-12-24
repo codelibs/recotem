@@ -55,10 +55,9 @@ being encoded. It necessarily runs in ``encode_for_axis`` and not in
 yet at fetch time. ``encode_for_axis`` is the first point where both sides
 are known.
 
-``recotem._ids.ids_to_str`` undoes one cause: a blank cell widening an integer
-column to ``float64``.  A column with no blank that reads ``1.0`` is left alone,
-because a catalog may legitimately use that form, and neither case helps with a
-wrong ``id_column``. Reading the id column as a string at the SOURCE is the
+``recotem._ids.ids_to_str`` removes one cause: it spells whole numbers in a
+float or decimal column as integers on both axes.  It does not help with a
+wrong ``id_column``.  Reading the id column as a string at the SOURCE is the
 remedy for what remains, and
 it is what the error message points the operator to -- but the mechanism is
 source-specific (``dtype: {id: str}`` exists only on ``csv``; ``bigquery`` /
@@ -211,8 +210,7 @@ def _fetch_side(
     null_mask = frame[side.id_column].isna() | (
         frame[side.id_column].astype(str).str.strip() == ""
     )
-    # Same coercion as the interaction ids, so the two still join.  Before the
-    # null rows go, which is what ``ids_to_str`` reads.
+    # Same coercion as the interaction ids, so the two still join.
     frame[side.id_column] = ids_to_str(frame[side.id_column])
     null_count = int(null_mask.sum())
     if null_count:

@@ -181,7 +181,6 @@ def load_item_metadata(
     # We treat both as "no item id".
     # -----------------------------------------------------------------------
     null_mask = df[item_id_col].isna() | (df[item_id_col].astype(str).str.strip() == "")
-    # Before the null rows go, which is what ``ids_to_str`` reads.
     item_ids = ids_to_str(df[item_id_col])
     null_count = int(null_mask.sum())
     if null_count > 0:

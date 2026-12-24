@@ -80,6 +80,9 @@ def compute_recipe_hash(recipe: Recipe) -> str:
     """
     raw = recipe.model_dump(mode="json", by_alias=False)
     _drop_spending_limits(raw)
+    # A serving-only setting: it cannot change the model, so hashing it would
+    # ask for a retrain that changes nothing.
+    raw.pop("on_unknown_user", None)
     normalised = normalize_paths_for_hash(raw)
     canonical = json.dumps(
         normalised,

@@ -472,7 +472,7 @@ def _ensure_v1_initialized() -> None:
     )
     _V1_COLD_START_REQUESTS = Counter(
         "recotem_v1_cold_start_requests_total",
-        "Cold-start requests served from side features, by case.",
+        "Cold-start requests answered without a learned user or item, by case.",
         ["recipe", "case"],
     )
 
@@ -543,7 +543,7 @@ def inc_batch_element_error(recipe: str, verb: str, code: str) -> None:
 _DEGRADED_ITEM_KINDS: frozenset[str] = frozenset({"fallback", "dropped", "unexpected"})
 _FEATURE_SIDES: frozenset[str] = frozenset({"item", "user", "unexpected"})
 _COLD_START_CASES: frozenset[str] = frozenset(
-    {"features_only", "features_and_history", "cold_seeds", "unexpected"}
+    {"features_only", "features_and_history", "cold_seeds", "popular", "unexpected"}
 )
 
 
@@ -636,8 +636,9 @@ def inc_feature_unknown_column(recipe: str, side: str) -> None:
 def inc_cold_start_request(recipe: str, case: str) -> None:
     """Increment the cold-start-request counter.
 
-    *case* is ``"features_only"`` (A), ``"features_and_history"`` (B), or
-    ``"cold_seeds"`` (C).  Any other value is coerced to ``"unexpected"`` to
+    *case* is ``"features_only"`` (A), ``"features_and_history"`` (B),
+    ``"cold_seeds"`` (C), or ``"popular"`` (the ``on_unknown_user`` fallback).
+    Any other value is coerced to ``"unexpected"`` to
     prevent label-cardinality explosion.
     """
     _ensure_v1_initialized()

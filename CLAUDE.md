@@ -117,6 +117,9 @@ See `https://recotem.org/2.2/docs/recipe-reference.html` for the full schema. Hi
 - Cleansing block: `drop_null_ids`, `dedup` policy, `min_rows / min_users /
   min_items` data preconditions.
 - Multi-algorithm Optuna search with optional per-algorithm trial budgets.
+- Optional top-level `on_unknown_user: popular` answers an unknown user with the
+  most popular items instead of 404 `UNKNOWN_USER`. Serving-only, so it is
+  left out of `recipe_hash`.
 - Optional `features:` block (sibling to `source:` / `item_metadata:`) turns
   on feature-aware iALS — no separate flag. `features.item` / `features.user`
   each declare a `source` (same datasource registry as the top-level

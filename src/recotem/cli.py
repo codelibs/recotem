@@ -902,7 +902,11 @@ def validate(
         if callable(probe):
             with _datasource_layer("DataSource probe"):
                 probe()
+                report = getattr(source, "probe_report", None)
+                lines = list(report(where)) if callable(report) else []
             typer.echo(f"DataSource: probe OK ({type_name}) [{where}]")
+            for line in lines:
+                typer.echo(line)
         else:
             typer.echo(
                 f"DataSource: extras OK ({type_name}, no probe defined) [{where}]"

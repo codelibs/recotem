@@ -22,6 +22,16 @@ def _ctx() -> FetchContext:
     return FetchContext(recipe_name="bq_test", run_id="run-bq")
 
 
+@pytest.fixture(autouse=True)
+def _fakes_win_over_an_imported_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``from google.cloud import bigquery`` prefers the attribute a previous real
+    import left on ``google.cloud`` over the fake these tests put in
+    ``sys.modules``."""
+    import google.cloud
+
+    monkeypatch.delattr(google.cloud, "bigquery", raising=False)
+
+
 # ---------------------------------------------------------------------------
 # Missing extras
 # ---------------------------------------------------------------------------

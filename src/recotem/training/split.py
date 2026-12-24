@@ -38,10 +38,10 @@ class SplitResult:
 
     ``item_ids`` labels ``X_train_full``'s columns; ``row_user_ids`` labels its
     rows.  Both are load-bearing for feature-aware training: irspack accepts a
-    misordered feature matrix silently, and the search-phase item order is
-    ``list(set(...))`` -- neither sorted nor stable across processes for string
-    ids -- so a feature matrix must be rebuilt in-process from these labels
-    rather than cached or reused from the final-refit ordering.
+    misordered feature matrix silently, and the search-phase row order
+    (train-only users, then validation users) is not the final refit's, so a
+    feature matrix must be built from these labels rather than reused from the
+    final-refit ordering.
     """
 
     X_train_full: sps.spmatrix
@@ -122,15 +122,12 @@ def split_interactions(
         else:
             # `random` (time_column normalised to None above) and `time_user`
             # (time_column set) both use partial_user_holdout.
-            dataset, item_all = split_dataframe_partial_user_holdout(
+            dataset, item_all = _split_userwise(
                 df,
                 user_column=user_column,
                 item_column=item_column,
                 time_column=time_column,
-                val_user_ratio=split_config.test_user_ratio,
-                test_user_ratio=0.0,
-                heldout_ratio_val=split_config.heldout_ratio,
-                random_state=split_config.seed,
+                split_config=split_config,
             )
     except SplitError:
         raise
@@ -154,6 +151,9 @@ def split_interactions(
         )
 
     X_train_full: sps.spmatrix = sps.vstack([train.X_train, val.X_train])
+    # ``holdout_specific_interactions`` (time_global) sums the repeat pairs that
+    # ``dedup: none`` keeps.  The final refit binarises them, so the search must.
+    X_train_full.data[:] = 1
     val_offset: int = train.n_users
 
     # Row order is train-then-val and is NOT a free choice: irspack's Evaluator
@@ -212,7 +212,7 @@ def _with_weights(
     user_ids: list,
     item_ids: list,
 ) -> sps.csr_matrix:
-    """Replace each entry of *pattern* by its pair's summed weight in *rows*."""
+    """Replace each 1 of *pattern* by its pair's summed weight in *rows*."""
     weights, _, _ = df_to_sparse(
         rows,
         user_column,
@@ -221,14 +221,52 @@ def _with_weights(
         item_ids=item_ids,
         rating_column=weight_column,
     )
-    ones = sps.csr_matrix(pattern, dtype=np.float64, copy=True)
-    ones.data[:] = 1
-    weighted = sps.csr_matrix(ones.multiply(weights))
-    if weighted.nnz != ones.nnz:
+    weighted = sps.csr_matrix(pattern.multiply(weights))
+    if weighted.nnz != pattern.nnz:
         raise SplitError(
-            f"internal: {ones.nnz - weighted.nnz} training pairs have no weight"
+            f"internal: {pattern.nnz - weighted.nnz} training pairs have no weight"
         )
     return weighted
+
+
+def _split_userwise(
+    df: pd.DataFrame,
+    *,
+    user_column: str,
+    item_column: str,
+    time_column: str | None,
+    split_config: SplitConfig,
+) -> tuple[dict, list]:
+    """Run irspack's per-user holdout so that it repeats in every process.
+
+    irspack orders the items, and under ``time_user`` the validation users, by
+    ``list(set(...))``.  For str ids that order follows PYTHONHASHSEED, and the
+    ``random`` scheme draws its holdout by column position, so ``split.seed``
+    alone did not fix which interactions were held out.  irspack is given
+    integer codes, numbered in id order, instead; their hashes are not
+    randomised.
+    """
+    user_codes, users = pd.factorize(df[user_column], sort=True)
+    item_codes, items = pd.factorize(df[item_column], sort=True)
+    # factorize marks a null with -1, which would index the last real id.
+    if (user_codes < 0).any() or (item_codes < 0).any():
+        raise SplitError(
+            "the data holds null user or item ids; set cleansing.drop_null_ids "
+            "to true or filter them in the source."
+        )
+    dataset, item_all = split_dataframe_partial_user_holdout(
+        df.assign(**{user_column: user_codes, item_column: item_codes}),
+        user_column=user_column,
+        item_column=item_column,
+        time_column=time_column,
+        val_user_ratio=split_config.test_user_ratio,
+        test_user_ratio=0.0,
+        heldout_ratio_val=split_config.heldout_ratio,
+        random_state=split_config.seed,
+    )
+    for part in dataset.values():
+        part.user_ids = [users[code] for code in part.user_ids]
+    return dataset, [items[code] for code in item_all]
 
 
 def _min_interactions_for_holdout(heldout_ratio: float) -> int:

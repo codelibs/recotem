@@ -1239,8 +1239,7 @@ def _cleanse(
 
     drop_count = 0
 
-    # 1. String-coerce ids.  Before the null rows go: ``ids_to_str`` needs them
-    # to tell a widened integer column from a real float one.
+    # 1. String-coerce ids.
     df = df.copy()
     df[user_col] = ids_to_str(df[user_col])
     df[item_col] = ids_to_str(df[item_col])

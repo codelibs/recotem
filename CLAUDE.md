@@ -10,6 +10,7 @@ single Python package (`pip install recotem`) plus a single Docker image.
 │                  recotem (single Python package)                 │
 ├──────────────────────────────────────────────────────────────────┤
 │  CLI (Typer)                                                     │
+│  ├─ recotem init    <data.csv>         write a starter recipe     │
 │  ├─ recotem train   <recipe.yaml>      batch: fetch→train→sign   │
 │  ├─ recotem serve   --recipes <dir>    FastAPI /v1/recipes/:*   │
 │  ├─ recotem inspect <artifact>         read header (no payload)  │
@@ -36,6 +37,7 @@ run on different machines. Hot-swap is file-mtime-driven and recipe-scoped.
 src/recotem/
 ├── cli.py              Typer entry; thin orchestration only
 ├── recipe/             pydantic v2 Recipe + YAML loader + env expansion
+│   └── scaffold.py     starter recipe for `recotem init`
 ├── datasource/         DataSource Protocol + entry_points discovery (csv / parquet / bigquery / sql)
 ├── training/           Optuna search + irspack train; per-recipe file lock
 │   └── features.py     fetch feature tables, build encoder state, encode per phase (search vs. final refit)

@@ -1,6 +1,7 @@
 """Recotem CLI --- Typer-based command interface.
 
 Commands:
+  init      Write a starter recipe for a local interactions CSV.
   train     Fetch data, tune hyperparameters, train, and sign an artifact.
   serve     Start the FastAPI prediction server with hot-swap.
   inspect   Read and verify an artifact header (no deserialization).
@@ -29,8 +30,10 @@ import base64
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import re
+import shlex
 import signal
 import threading
 import uuid
@@ -53,6 +56,7 @@ from recotem._exit_codes import (
     _EXIT_UNKNOWN,
     _map_exception_to_exit,
 )
+from recotem._log_safe import escape_control_chars
 from recotem.log_redaction import redact_text
 from recotem.version import __version__
 
@@ -145,6 +149,109 @@ def _exit_on_sigterm_when_pid1() -> None:
         and signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
     ):
         signal.signal(signal.SIGTERM, lambda signum, _frame: os._exit(128 + signum))
+
+
+# ---------------------------------------------------------------------------
+# recotem init
+# ---------------------------------------------------------------------------
+
+
+@app.command()
+def init(
+    interactions: Annotated[
+        Path,
+        typer.Argument(
+            help="Local CSV file of user-item interactions, with a header row.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ],
+    user_column: Annotated[
+        str | None,
+        typer.Option("--user-column", help="Column holding user ids."),
+    ] = None,
+    item_column: Annotated[
+        str | None,
+        typer.Option("--item-column", help="Column holding item ids."),
+    ] = None,
+    time_column: Annotated[
+        str | None,
+        typer.Option("--time-column", help="Column holding timestamps."),
+    ] = None,
+    output: Annotated[
+        Path,
+        typer.Option("--output", help="Recipe file to write (*.yaml)."),
+    ] = Path("recipe.yaml"),
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Overwrite an existing recipe file."),
+    ] = False,
+) -> None:
+    """Write a starter recipe for a local interactions CSV."""
+    _configure_logging_from_env()
+    # The fetch progress events of the data source are noise here.
+    logging.getLogger().setLevel(logging.WARNING)
+
+    def _fail(code: int, message: str) -> None:
+        # Messages quote file names and CSV headers, which may carry terminal
+        # control sequences.
+        _exit(code, escape_control_chars(message))
+
+    # ``recotem serve`` only loads *.yaml.
+    if output.suffix != ".yaml":
+        _fail(_EXIT_CONFIG, f"--output must end in .yaml; got '{output}'.")
+    if output.exists() and output.samefile(interactions):
+        _fail(_EXIT_CONFIG, f"--output '{output}' is the input file itself.")
+
+    try:
+        from recotem.recipe.scaffold import build_starter_recipe  # noqa: PLC0415
+
+        starter = build_starter_recipe(
+            str(interactions),
+            user_column=user_column,
+            item_column=item_column,
+            time_column=time_column,
+        )
+    except (MemoryError, RecursionError):
+        raise
+    except Exception as exc:
+        _fail(_map_exception_to_exit(exc), f"Cannot write a recipe: {exc}")
+
+    try:
+        with output.open("w" if force else "x", encoding="utf-8") as f:
+            f.write(starter.text)
+    except FileExistsError:
+        _fail(_EXIT_CONFIG, f"'{output}' already exists; pass --force to overwrite it.")
+    except OSError as exc:
+        _fail(_EXIT_CONFIG, f"Cannot write '{output}': {exc}")
+
+    def _shell(path: Path) -> str:
+        text = str(path)
+        return shlex.quote(f"./{text}" if text.startswith("-") else text)
+
+    time_line = "none"
+    if starter.time_column is not None:
+        time_line = starter.time_column
+        if starter.time_unit is not None:
+            time_line += f" (unit: {starter.time_unit})"
+    lines = [
+        f"Wrote {output} (name: {starter.name})",
+        f"  user column: {starter.user_column}",
+        f"  item column: {starter.item_column}",
+        f"  time column: {time_line}",
+        *(f"Note: {note}" for note in starter.notes),
+        "",
+        "Next, from this directory:",
+        "  recotem keygen --type signing",
+        "  export RECOTEM_SIGNING_KEYS=...  # the env_entry line keygen prints",
+        f"  recotem validate {_shell(output)}",
+        f"  recotem train {_shell(output)}",
+        f"  recotem serve --recipes {_shell(output.parent)}",
+        "",
+        "Guide: https://recotem.org/2.2/guide/",
+    ]
+    for line in lines:
+        typer.echo(escape_control_chars(line))
 
 
 # ---------------------------------------------------------------------------

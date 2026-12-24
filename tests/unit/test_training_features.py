@@ -880,7 +880,7 @@ def test_zero_row_feature_table_refused_as_bias_only(
 
 
 def test_feature_side_fetch_receives_no_schema_column_context(items_csv: str) -> None:
-    """``_fetch_side`` must fetch feature tables with an empty ``ctx.extra``."""
+    """``_fetch_side`` passes its ``id_column`` and no interaction columns."""
     from unittest.mock import patch
 
     from recotem.datasource.csv import CSVSource
@@ -898,9 +898,8 @@ def test_feature_side_fetch_receives_no_schema_column_context(items_csv: str) ->
         )
 
     assert tables.enabled is True
-    assert seen == [{}], (
-        "feature-table fetch must pass an empty ctx.extra -- a feature table "
-        f"has no interaction columns to validate; got {seen!r}"
+    assert seen == [{"id_column": "item_id"}], (
+        f"a feature table has no interaction columns to validate; got {seen!r}"
     )
 
 

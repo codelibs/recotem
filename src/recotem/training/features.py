@@ -187,7 +187,12 @@ def _fetch_side(
         entry / a dimension-cap breach -- exit 4.
     """
     source_cls, config = _resolve_source(side.source, which=which)
-    ctx = FetchContext(recipe_name=recipe_name, run_id=run_id)
+    ctx = FetchContext(
+        recipe_name=recipe_name,
+        run_id=run_id,
+        # A file-shaped source reads this column as text, like the interaction ids.
+        extra={"id_column": side.id_column},
+    )
     df = source_cls(config).fetch(ctx)
 
     if side.id_column not in df.columns:
@@ -432,10 +437,9 @@ def encode_for_axis(
     """Encode the configured sides onto the supplied row orders.
 
     Call once per phase, and never cache or reuse the result across phases:
-    the search phase and the final refit have DIFFERENT item orderings
-    (``list(set(...))`` vs ``pd.Categorical``), and the search order is not
-    even stable across processes for string ids. irspack accepts a
-    misordered feature matrix silently, so a cached matrix would not be an
+    the search phase and the final refit order their users differently
+    (train-only then validation users vs ``pd.Categorical``). irspack accepts
+    a misordered feature matrix silently, so a cached matrix would not be an
     optimization -- it would be a silently wrong model.
     """
     out: dict[str, sps.csr_matrix] = {}

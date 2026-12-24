@@ -84,6 +84,38 @@ _GATED_CLASS_EXTRAS: dict[str, str] = {
 FEATURE_CAPABLE_CLASS_NAMES: frozenset[str] = frozenset({"IALSRecommender"})
 
 
+# irspack's BPRFM hands LightFM the matrix without ``sample_weight``, and LightFM
+# then only reads which entries are positive.  Every other supported class reads
+# the values.
+WEIGHT_IGNORING_CLASS_NAMES: frozenset[str] = frozenset({"BPRFMRecommender"})
+
+
+def ignores_weights(alias: str) -> bool:
+    """Return True when *alias* resolves to a class that ignores weights.
+
+    Unknown aliases return False, for the reason ``is_feature_capable`` does.
+    """
+    try:
+        class_name = resolve_algorithm_name(alias)
+    except UnknownAlgorithmError:
+        return False
+    return class_name in WEIGHT_IGNORING_CLASS_NAMES
+
+
+# scipy (1.17 / 1.18) segfaults in ``linalg.inv`` on the ill-conditioned float32
+# matrix large weights give DenseSLIM, killing the process with no error.
+WEIGHT_UNSAFE_CLASS_NAMES: frozenset[str] = frozenset({"DenseSLIMRecommender"})
+
+
+def crashes_with_weights(alias: str) -> bool:
+    """Return True when *alias* resolves to a class that must not see weights."""
+    try:
+        class_name = resolve_algorithm_name(alias)
+    except UnknownAlgorithmError:
+        return False
+    return class_name in WEIGHT_UNSAFE_CLASS_NAMES
+
+
 def is_feature_capable(alias: str) -> bool:
     """Return True when *alias* resolves to a feature-aware-capable class.
 

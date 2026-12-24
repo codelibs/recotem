@@ -10,6 +10,7 @@ Tests:
 from __future__ import annotations
 
 import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -1836,3 +1837,66 @@ def test_probe_strict_mode_passes_when_extra_is_installed(monkeypatch) -> None:
 
         assert source.probe() is None
     mock_client.query.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# maximum_bytes_billed: a spending limit on the training query
+# ---------------------------------------------------------------------------
+
+
+def _submitted_job_config(**config):
+    """Run fetch() against the fakes and return the job_config it submitted."""
+    mock_bq, mock_exceptions, mock_api_core, client, _job, _err = (
+        _make_mock_bq_modules()
+    )
+    mock_bq.QueryJobConfig = SimpleNamespace
+    with patch.dict(
+        sys.modules, _patched_modules(mock_bq, mock_exceptions, mock_api_core)
+    ):
+        sys.modules.pop("recotem.datasource.bigquery", None)
+        from recotem.datasource.bigquery import BigQueryConfig, BigQuerySource
+
+        BigQuerySource(BigQueryConfig(query="SELECT 1", **config)).fetch(_ctx())
+    return client.query.call_args.kwargs["job_config"]
+
+
+def test_maximum_bytes_billed_is_set_on_the_query_job() -> None:
+    job_config = _submitted_job_config(maximum_bytes_billed=1_000_000)
+
+    assert job_config.maximum_bytes_billed == 1_000_000
+
+
+def test_no_byte_limit_is_set_unless_the_recipe_asks() -> None:
+    assert not hasattr(_submitted_job_config(), "maximum_bytes_billed")
+
+
+@pytest.mark.parametrize("value", [0, -1, 1.5, True, "1GB"])
+def test_maximum_bytes_billed_must_be_a_positive_integer(value) -> None:
+    from pydantic import ValidationError
+
+    from recotem.datasource.bigquery import BigQueryConfig
+
+    with pytest.raises(ValidationError):
+        BigQueryConfig(query="SELECT 1", maximum_bytes_billed=value)
+
+
+@pytest.mark.parametrize("config", [{}, {"maximum_bytes_billed": 1_000_000}])
+def test_byte_limit_does_not_change_the_recipe_hash(config) -> None:
+    """A spending limit cannot change the model; hashing it would flag every
+    artifact trained before the key was set."""
+    from recotem._recipe_hash import compute_recipe_hash
+    from recotem.datasource.bigquery import BigQueryConfig
+    from recotem.recipe.models import Recipe
+
+    recipe = Recipe(
+        name="h",
+        source=BigQueryConfig(query="SELECT 1", **config),
+        schema={"user_column": "u", "item_column": "i"},
+        training={"algorithms": ["TopPop"]},
+        output={"path": "/a/h.recotem"},
+    )
+
+    # Computed before the key existed.
+    assert compute_recipe_hash(recipe) == (
+        "b01e39cc43314a104b13e6b2367f251cf51dd379d331e9dae66d2faa6658602e"
+    )

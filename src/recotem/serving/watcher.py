@@ -1518,6 +1518,7 @@ class ArtifactWatcher(threading.Thread):
             config_digest=normalize_config_digest(header_dict.get("config_digest"))
             or "",
             algorithms=extract_algorithms(header_dict),
+            on_unknown_user=recipe.on_unknown_user,
         )
 
     def _log_read_failure(self, name: str, artifact_path: str, exc: Exception) -> None:

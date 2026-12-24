@@ -22,6 +22,7 @@ from typing import Any
 # NOTE: importing the recotem.training package applies the IPython stub
 # required by irspack's transitive fastprogress dep, so importing irspack
 # below is safe in stub-less environments.
+import numpy as np
 import pandas as pd
 import structlog
 from irspack import __version__ as irspack_version
@@ -39,6 +40,7 @@ from recotem.recipe.errors import RecipeError
 from recotem.recipe.models import Recipe
 from recotem.training._compat import IDMappedRecommender, suppress_progress_bars
 from recotem.training.algorithms import (
+    WEIGHT_IGNORING_CLASS_NAMES,
     get_recommender_cls,
     is_feature_capable,
     resolve_algorithm_name,
@@ -406,6 +408,7 @@ def _run_training_locked(
     user_col = recipe.schema_.user_column
     item_col = recipe.schema_.item_column
     time_col = recipe.schema_.time_column
+    weight_col = recipe.schema_.weight_column
 
     n_users = df[user_col].nunique()
     n_items = df[item_col].nunique()
@@ -438,6 +441,7 @@ def _run_training_locked(
         item_column=item_col,
         time_column=time_col,
         split_config=recipe.training.split,
+        weight_column=weight_col,
     )
     X_train_full = split_result.X_train_full
     X_val_test = split_result.X_val_test
@@ -461,13 +465,11 @@ def _run_training_locked(
     )
 
     # Encode features onto the SEARCH phase's own axis labels. This matrix
-    # must never be reused by the final refit: the final refit builds its
-    # matrix via df_to_sparse -> pd.Categorical (sorted), while this one is
-    # ordered by split_interactions's list(set(...)) (unsorted, and not even
-    # stable across processes for string ids) -- a different permutation of
-    # the same items/users. irspack accepts a misordered feature matrix
-    # SILENTLY (no shape or value error), so re-encoding per phase is not an
-    # optional optimization to skip.
+    # must never be reused by the final refit: the final refit's users are in
+    # df_to_sparse's sorted order, while here train-only users come before
+    # validation users -- a different permutation of the same users. irspack
+    # accepts a misordered feature matrix SILENTLY (no shape or value error),
+    # so re-encoding per phase is not an optional optimization to skip.
     search_feature_kwargs = encode_for_axis(
         feature_tables,
         item_order=split_result.item_ids,
@@ -492,6 +494,16 @@ def _run_training_locked(
         resolve_algorithm_name(a) for a in recipe.training.algorithms
     ]
     random_seed = recipe.training.split.seed
+
+    unweighted = [a for a in resolved_algos if a in WEIGHT_IGNORING_CLASS_NAMES]
+    if weight_col is not None and unweighted:
+        bound_logger.warning(
+            "weight_column_ignored_by_algorithm",
+            weight_column=weight_col,
+            algorithms=unweighted,
+            hint="these train as if every weight were 1; if one of them wins "
+            "the search, the shipped model does not use the weights",
+        )
 
     bound_logger.info(
         "search_started", algorithms=resolved_algos, n_trials=recipe.training.n_trials
@@ -540,6 +552,7 @@ def _run_training_locked(
         class_name=search_result.best_class_name,
         best_params=search_result.best_params,
         feature_tables=feature_tables,
+        weight_column=weight_col,
     )
     bound_logger.info("final_model_trained")
 
@@ -1122,6 +1135,8 @@ def _assert_schema_columns_present(df: pd.DataFrame, recipe: Recipe) -> None:
     required = [recipe.schema_.user_column, recipe.schema_.item_column]
     if recipe.schema_.time_column is not None:
         required.append(recipe.schema_.time_column)
+    if recipe.schema_.weight_column is not None:
+        required.append(recipe.schema_.weight_column)
 
     present = set(df.columns)
     missing = [col for col in required if col not in present]
@@ -1161,7 +1176,7 @@ def _fetch_data(recipe: Recipe, run_id: str) -> pd.DataFrame:
         # ONLY the interaction source gets this context.  Feature tables
         # (``features.item`` / ``features.user``) legitimately do not carry the
         # interaction columns, so ``training/features.py`` deliberately passes
-        # an empty ``extra``.
+        # only its own ``id_column``.
         ctx = FetchContext(
             recipe_name=recipe.name,
             run_id=run_id,
@@ -1169,6 +1184,7 @@ def _fetch_data(recipe: Recipe, run_id: str) -> pd.DataFrame:
                 "user_column": recipe.schema_.user_column,
                 "item_column": recipe.schema_.item_column,
                 "time_column": recipe.schema_.time_column,
+                "weight_column": recipe.schema_.weight_column,
             },
         )
         df = source_instance.fetch(ctx)
@@ -1219,6 +1235,7 @@ def _cleanse(
     user_col = recipe.schema_.user_column
     item_col = recipe.schema_.item_column
     time_col = recipe.schema_.time_column
+    weight_col = recipe.schema_.weight_column
 
     drop_count = 0
 
@@ -1235,6 +1252,10 @@ def _cleanse(
         drop_count += before - len(df)
 
     df = df.copy()
+
+    # Before dedup, so that keep_first / keep_last cannot hide a bad value.
+    if weight_col is not None:
+        df[weight_col] = _parse_weights(df[weight_col])
 
     # 3. Parse time column if present.
     if time_col is not None and time_col in df.columns:
@@ -1306,10 +1327,49 @@ def _cleanse(
     return df, drop_count
 
 
+# ``pd.to_numeric`` turns each of these into numbers without complaint.
+_NON_NUMERIC_WEIGHT_KINDS: frozenset[str] = frozenset(
+    {"boolean", "date", "datetime", "datetime64", "timedelta", "timedelta64"}
+)
+
+
+def _parse_weights(column: pd.Series) -> pd.Series:
+    """Return *column* as float64, or raise if any value cannot be a weight.
+
+    A null is rejected rather than filled or dropped: "1", "0" and "no such
+    interaction" are all plausible readings, and picking one would change the
+    model without saying so.  The source can filter or fill it explicitly.
+    """
+    kind = pd.api.types.infer_dtype(column, skipna=True)
+    if kind in _NON_NUMERIC_WEIGHT_KINDS:
+        raise TrainingError(
+            f"weight_column {column.name!r} holds {kind} values, not numbers.",
+            code="weight_column_invalid",
+        )
+    weights = pd.to_numeric(column, errors="coerce").astype("float64")
+    invalid = ~(np.isfinite(weights) & (weights > 0))
+    if invalid.any():
+        examples = ", ".join(repr(v)[:40] for v in column[invalid].head(3))
+        raise TrainingError(
+            f"weight_column {column.name!r} has {int(invalid.sum())} invalid "
+            f"value(s), e.g. {examples}. Every weight must be a finite number "
+            "greater than 0; filter or fill such rows in the source.",
+            code="weight_column_invalid",
+        )
+    return weights
+
+
 def _build_final_matrix(
-    df: pd.DataFrame, user_column: str, item_column: str
+    df: pd.DataFrame,
+    user_column: str,
+    item_column: str,
+    weight_column: str | None = None,
 ) -> tuple[Any, Any, Any]:
-    """Build the final-refit matrix, binarised to match what the search scored.
+    """Build the final-refit matrix, holding the values the search scored.
+
+    With *weight_column* each entry is the pair's weight, summed over the rows
+    that survived dedup; ``split_interactions`` puts the same sums into the
+    search matrix.  Without it the matrix is binary, for the reason below.
 
     ``df_to_sparse`` builds ``csr_matrix((ones, (row, col)))``, and scipy SUMS
     duplicate coordinates -- so a frame that still holds repeat ``(user, item)``
@@ -1323,14 +1383,15 @@ def _build_final_matrix(
     ``best_score`` identical to 16 digits either way, so nothing surfaced it.
 
     Binarising is the conservative repair: it makes the artifact the model the
-    search actually selected.  Count weighting is a defensible feature, but it
-    would have to be applied to the search too, which is a modelling change
-    rather than a fix.  ``dedup`` stays a cleansing control, which is what
-    ``recipe-reference.md`` documents it as.
+    search actually selected.  Weighting is opted into through
+    ``schema.weight_column``, which applies to the search too.  ``dedup`` stays
+    a cleansing control, which is what ``recipe-reference.md`` documents it as.
 
     A ``keep_first`` / ``keep_last`` frame carries no duplicate pairs, so every
     entry is already 1 and this is a no-op on the default path.
     """
+    if weight_column is not None:
+        return df_to_sparse(df, user_column, item_column, rating_column=weight_column)
     X_full, uids, iids = df_to_sparse(df, user_column, item_column)
     if X_full.nnz and X_full.data.max() != 1:
         X_full = X_full.copy()
@@ -1345,6 +1406,7 @@ def _train_final(
     class_name: str,
     best_params: dict[str, Any],
     feature_tables: FeatureTables | None = None,
+    weight_column: str | None = None,
 ) -> IDMappedRecommender:
     """Train the final model on the full dataset using best hyperparameters.
 
@@ -1359,7 +1421,7 @@ def _train_final(
     ``feature_tables``, when given and enabled, is re-encoded HERE against
     THIS function's own ``iids_str`` / ``uids_str`` (derived from
     ``df_to_sparse``'s sorted ``pd.Categorical`` ordering).  It must never
-    reuse a matrix built for the search phase's ``list(set(...))`` ordering
+    reuse a matrix built for the search phase's ordering
     (see ``encode_for_axis``'s docstring) -- irspack accepts a misordered
     feature matrix silently, so that would train a silently-wrong model
     rather than raise.  Defaults to ``None`` so existing callers that never
@@ -1378,7 +1440,9 @@ def _train_final(
     """
     import inspect as _inspect
 
-    X_full, uids, iids = _build_final_matrix(df, user_column, item_column)
+    X_full, uids, iids = _build_final_matrix(
+        df, user_column, item_column, weight_column
+    )
     uids_str = [str(u) for u in uids]
     iids_str = [str(i) for i in iids]
 

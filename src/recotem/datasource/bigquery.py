@@ -6,7 +6,7 @@ import os
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import structlog
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from recotem._metrics_bigquery import inc_bigquery_storage_fallback
 from recotem.config import get_bq_timeout_seconds, is_truthy_env
@@ -110,6 +110,14 @@ class BigQueryConfig(BaseModel, extra="forbid"):
     query: str
     query_parameters: dict[str, Any] | None = None
     project: str | None = None
+    maximum_bytes_billed: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description=(
+            "Fail the training query instead of billing more than this many bytes."
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -460,6 +468,8 @@ class BigQuerySource:
         job_config = bigquery.QueryJobConfig()
         if cfg.query_parameters:
             job_config.query_parameters = self._build_query_parameters()
+        if cfg.maximum_bytes_billed is not None:
+            job_config.maximum_bytes_billed = cfg.maximum_bytes_billed
 
         try:
             query_job = client.query(

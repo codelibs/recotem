@@ -364,6 +364,11 @@ networkPolicy:
   ingressFromPodSelector: {}
   #   app.kubernetes.io/name: ingress-nginx
 
+  # ingressFromPodSelector alone only matches pods in the release namespace.
+  # To admit an ingress controller that runs elsewhere, also name its namespace.
+  ingressFromNamespaceSelector: {}
+  #   kubernetes.io/metadata.name: ingress-nginx
+
   # allowKubeletProbes: when true (default), an extra ingress rule is added
   # that opens the probe port (service.targetPort) to any source (from: []).
   # This is required because kubelet health checks originate from the node

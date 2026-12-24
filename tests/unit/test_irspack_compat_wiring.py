@@ -92,6 +92,7 @@ def _load_with_header(tmp_path: Path, make_artifact, key_ring, header: dict):
         name="news",
         output=types.SimpleNamespace(path=str(path)),
         item_metadata=None,
+        on_unknown_user=None,
     )
     return _try_load_artifact(recipe, key_ring, ServeConfig())
 

@@ -61,7 +61,10 @@ def test_cleanse_keeps_integer_ids_when_a_null_row_is_dropped() -> None:
             min_items=None,
         ),
         schema_=SimpleNamespace(
-            user_column="user_id", item_column="item_id", time_column=None
+            user_column="user_id",
+            item_column="item_id",
+            time_column=None,
+            weight_column=None,
         ),
     )
 

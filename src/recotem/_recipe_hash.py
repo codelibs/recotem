@@ -53,6 +53,20 @@ def json_default_for_hash(obj: Any) -> Any:
     return str(obj)
 
 
+def _drop_spending_limits(raw: dict[str, Any]) -> None:
+    """Remove BigQuery byte limits from every source in a dumped recipe.
+
+    A limit on what a query may cost cannot change the model it produces, and
+    hashing it would flag every artifact trained before the key was set.
+    """
+    features = raw.get("features") or {}
+    sources = [raw.get("source")]
+    sources += [side.get("source") for side in features.values() if side]
+    for source in sources:
+        if isinstance(source, dict) and source.get("type") == "bigquery":
+            source.pop("maximum_bytes_billed", None)
+
+
 def compute_recipe_hash(recipe: Recipe) -> str:
     """Return a SHA-256 hex digest of the recipe's canonical YAML serialization.
 
@@ -65,6 +79,14 @@ def compute_recipe_hash(recipe: Recipe) -> str:
     the same recipe content.
     """
     raw = recipe.model_dump(mode="json", by_alias=False)
+    _drop_spending_limits(raw)
+    # A serving-only setting: it cannot change the model, so hashing it would
+    # ask for a retrain that changes nothing.
+    raw.pop("on_unknown_user", None)
+    # An unset optional key added after artifacts were already in the field is
+    # left out, so that existing recipes keep their hash.
+    if raw["schema_"]["weight_column"] is None:
+        del raw["schema_"]["weight_column"]
     # ``item_metadata.encoding`` is newer than artifacts already in service:
     # leaving it out while unset keeps their recipe_hash matching.
     metadata = raw.get("item_metadata")

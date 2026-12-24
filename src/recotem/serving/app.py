@@ -1161,6 +1161,7 @@ def _try_load_artifact(
         loaded_at_unix=time.time(),
         config_digest=normalize_config_digest(header_dict.get("config_digest")) or "",
         algorithms=extract_algorithms(header_dict),
+        on_unknown_user=recipe.on_unknown_user,
     )
 
     logger.info(

@@ -165,6 +165,7 @@ def _load_with_header(tmp_path: Path, make_artifact, key_ring, header: dict):
         name="news",
         output=types.SimpleNamespace(path=str(path)),
         item_metadata=None,
+        on_unknown_user=None,
     )
     return _try_load_artifact(recipe, key_ring, ServeConfig())
 
@@ -221,7 +222,7 @@ def test_watcher_path_reports_feature_version(
     data = make_artifact(header_dict=dict(_REFUSED_HEADER))
     artifact_path.write_bytes(data)
 
-    recipe = types.SimpleNamespace(item_metadata=None)
+    recipe = types.SimpleNamespace(item_metadata=None, on_unknown_user=None)
     state = _RecipeWatchState(recipe=recipe, artifact_path=str(artifact_path))
 
     registry = ModelRegistry()
@@ -264,7 +265,7 @@ def test_watcher_path_loads_when_feature_version_matches(
     data = make_artifact(header_dict=header)
     artifact_path.write_bytes(data)
 
-    recipe = types.SimpleNamespace(item_metadata=None)
+    recipe = types.SimpleNamespace(item_metadata=None, on_unknown_user=None)
     state = _RecipeWatchState(recipe=recipe, artifact_path=str(artifact_path))
 
     registry = ModelRegistry()
@@ -596,6 +597,7 @@ def _load(tmp_path: Path, make_artifact, key_ring, header: dict, payload: object
         name="news",
         output=types.SimpleNamespace(path=str(path)),
         item_metadata=None,
+        on_unknown_user=None,
     )
     return _try_load_artifact(recipe, key_ring, ServeConfig())
 
@@ -712,6 +714,7 @@ def test_startup_path_loads_pre_feature_payload(
         name="news",
         output=types.SimpleNamespace(path=str(path)),
         item_metadata=None,
+        on_unknown_user=None,
     )
     entry, reason = _try_load_artifact(recipe, single_key_ring, ServeConfig())
     assert reason == "ok", f"a pre-feature artifact must load; got {reason!r}"
@@ -730,7 +733,7 @@ def test_watcher_path_refuses_payload_state_the_header_omits(
         )
     )
 
-    recipe = types.SimpleNamespace(item_metadata=None)
+    recipe = types.SimpleNamespace(item_metadata=None, on_unknown_user=None)
     state = _RecipeWatchState(recipe=recipe, artifact_path=str(artifact_path))
 
     registry = ModelRegistry()
@@ -770,7 +773,7 @@ def test_watcher_path_loads_agreeing_artifact(
         )
     )
 
-    recipe = types.SimpleNamespace(item_metadata=None)
+    recipe = types.SimpleNamespace(item_metadata=None, on_unknown_user=None)
     state = _RecipeWatchState(recipe=recipe, artifact_path=str(artifact_path))
 
     registry = ModelRegistry()

@@ -469,6 +469,14 @@ class Recipe(BaseModel, extra="forbid"):
     # "algorithms: Field required" with no ``training.`` prefix on the loc.
     training: TrainingConfig
     output: OutputConfig
+    on_unknown_user: Literal["popular"] | None = Field(
+        default=None,
+        description=(
+            "Set to 'popular' to answer :recommend and :batch-recommend for a "
+            "user_id absent from training with the most popular items instead "
+            "of UNKNOWN_USER."
+        ),
+    )
 
     model_config = {"populate_by_name": True, "validate_assignment": True}
 

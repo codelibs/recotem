@@ -117,6 +117,9 @@ See `https://recotem.org/2.2/docs/recipe-reference.html` for the full schema. Hi
 - Cleansing block: `drop_null_ids`, `dedup` policy, `min_rows / min_users /
   min_items` data preconditions.
 - Multi-algorithm Optuna search with optional per-algorithm trial budgets.
+- Optional top-level `on_unknown_user: popular` answers an unknown user with the
+  most popular items instead of 404 `UNKNOWN_USER`. Serving-only, so it is
+  left out of `recipe_hash`.
 - Optional `schema.weight_column` (finite, `> 0`) weights the search and final
   matrices alike; `dedup: none` sums repeats; BPRFM ignores weights. irspack's
   splitters cannot carry values, so `training/split.py` writes them afterwards.
@@ -127,6 +130,9 @@ See `https://recotem.org/2.2/docs/recipe-reference.html` for the full schema. Hi
   `source`), an `id_column`, and a `columns` list of `{name, encoding,
   delimiter?, min_frequency?}` (`categorical` | `numerical` | `multi_label`).
   See `https://recotem.org/2.2/docs/recipe-reference.html#features`.
+
+The request field `candidate_items` (all four verbs) is an allow-list passed to
+irspack's ranker as `allowed_item_ids`; a new ranking path must pass it too.
 
 ## Artifact format
 

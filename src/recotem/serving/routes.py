@@ -152,6 +152,19 @@ def _bind_batch_idx(idx: int) -> Iterator[None]:
 # must map that to INTERNAL_ERROR too.
 
 
+def _candidate_kwargs(
+    body: RecommendRequest | RecommendRelatedRequest,
+) -> dict[str, list[str]]:
+    """The ``candidate_items`` argument for a recommender call.
+
+    Empty when the request named none, so an unrestricted request calls the
+    recommender exactly as it did before the field existed.
+    """
+    if body.candidate_items is None:
+        return {}
+    return {"candidate_items": body.candidate_items}
+
+
 def _has_undeclared_columns(state: dict, values: dict[str, Any]) -> bool:
     """True when *values* carries a key the encoder will never read.
 
@@ -211,7 +224,10 @@ class _NoUsableSeeds(Exception):
 
 class _NoCandidates(Exception):
     """All seeds known, no features supplied, but the ranker produced no
-    survivors after its own filtering/score-thresholding."""
+    survivors after its own filtering/score-thresholding.
+
+    Not raised for a request carrying ``candidate_items``: the client narrowed
+    the field itself, so an empty list is its answer."""
 
 
 class _RelatedUnsupported(Exception):
@@ -231,8 +247,11 @@ class _RelatedUnsupported(Exception):
 
 def _resolve_recommend(
     entry: ModelEntry, name: str, verb: str, body: RecommendRequest
-) -> list[tuple[str, float]]:
+) -> tuple[list[tuple[str, float]], dict[str, str]]:
     """Resolve one ``:recommend`` request -- single call or batch element.
+
+    Returns ``(results, fallback_fields)``; the second is splatted into the
+    response model and is empty unless the popularity fallback answered.
 
     Raises ``_NoUsableUser`` / ``_ColdStartUnsupported`` for conditions the
     caller maps to its own error shape. A propagated ``KeyError`` (logged
@@ -273,6 +292,7 @@ def _resolve_recommend(
                 entry.recommender.get_recommendation_for_cold_user(
                     body.user_features,
                     cutoff=body.limit,
+                    **_candidate_kwargs(body),
                 )
             )
         except ColdStartNumericalError as exc:
@@ -286,7 +306,7 @@ def _resolve_recommend(
             entry.recommender.user_feature_state, body.user_features
         ):
             _metrics.inc_feature_unknown_column(name, "user")
-        return raw_results
+        return raw_results, {}
 
     # Known users always take this path, and a known user's supplied
     # user_features are deliberately IGNORED here, not rejected: the
@@ -296,13 +316,20 @@ def _resolve_recommend(
     # decide. Cross-referenced from https://recotem.org/2.2/docs/serving-api.html#feature-aware-cold-start
     # ("A known `user_id` with `user_features` supplied is not an error.").
     try:
-        return entry.recommender.get_recommendation_for_known_user_id(
-            body.user_id, body.limit
+        raw_results = entry.recommender.get_recommendation_for_known_user_id(
+            body.user_id, body.limit, **_candidate_kwargs(body)
         )
+        return raw_results, {}
     except KeyError:
         if user_known is False:
             # Deterministic miss: user was not in the id-map, and no
             # user_features were supplied to cold-start.
+            if entry.on_unknown_user == "popular":
+                _metrics.inc_cold_start_request(name, "popular")
+                popular = entry.recommender.get_popular_items(
+                    body.limit, **_candidate_kwargs(body)
+                )
+                return popular, {"fallback": "popular"}
             raise _NoUsableUser(body.user_id) from None
         # user_known is True or None (unexpected layout): propagate as
         # INTERNAL_ERROR so layout surprises are visible, not silent.
@@ -368,6 +395,7 @@ def _resolve_recommend_related(
                     body.seed_items,
                     body.item_features or {},
                     cutoff=body.limit,
+                    **_candidate_kwargs(body),
                 )
             )
         except ColdStartNumericalError as exc:
@@ -408,7 +436,7 @@ def _resolve_recommend_related(
         # result would under-count real cold-start traffic and diverge from the
         # non-empty case. The plain path has no such counters to preserve, so
         # "mirror the plain path" means only "raise _NoCandidates on empty".
-        if not raw_results:
+        if not raw_results and body.candidate_items is None:
             raise _NoCandidates()
         return raw_results
 
@@ -424,6 +452,7 @@ def _resolve_recommend_related(
                     body.seed_items,
                     cutoff=body.limit,
                     user_features=body.user_features,
+                    **_candidate_kwargs(body),
                 )
             )
         except NotImplementedError:
@@ -443,7 +472,7 @@ def _resolve_recommend_related(
         # Placed after the metric increments for the same reason as case C:
         # the cold-start / unknown-feature counters describe request inputs
         # that hold whether or not the ranker returned survivors.
-        if not raw_results:
+        if not raw_results and body.candidate_items is None:
             raise _NoCandidates()
         return raw_results
 
@@ -451,7 +480,7 @@ def _resolve_recommend_related(
     # path -- unchanged so existing clients see no behavior change.
     try:
         raw_results = entry.recommender.get_recommendation_for_new_user(
-            body.seed_items, body.limit
+            body.seed_items, body.limit, **_candidate_kwargs(body)
         )
     except NotImplementedError:
         raise _RelatedUnsupported(_related_unsupported_message(entry)) from None
@@ -465,7 +494,7 @@ def _resolve_recommend_related(
         )
         raise
 
-    if not raw_results:
+    if not raw_results and body.candidate_items is None:
         raise _NoCandidates()
     return raw_results
 
@@ -749,6 +778,7 @@ def make_router(
     @router.post(
         "/recipes/{name}:recommend",
         response_model=RecommendResponse,
+        response_model_exclude_unset=True,
         summary="Recommend items for a single user",
     )
     def recommend(
@@ -766,7 +796,7 @@ def make_router(
                 entry = _resolve_entry(name, request_id, kid, status_holder)
 
                 try:
-                    raw_results = _resolve_recommend(entry, name, verb, body)
+                    raw_results, fallback = _resolve_recommend(entry, name, verb, body)
                 except _NoUsableUser:
                     status_holder[0] = "unknown_user"
                     raise HTTPException(
@@ -829,6 +859,7 @@ def make_router(
                     recipe=name,
                     model_version=entry.model_version,
                     items=items,
+                    **fallback,
                 )
             except HTTPException:
                 raise
@@ -840,6 +871,7 @@ def make_router(
     @router.post(
         "/recipes/{name}:recommend-related",
         response_model=RecommendResponse,
+        response_model_exclude_unset=True,
         summary="Recommend items related to a seed list",
     )
     def recommend_related(
@@ -957,6 +989,7 @@ def make_router(
     @router.post(
         "/recipes/{name}:batch-recommend",
         response_model=BatchRecommendResponse,
+        response_model_exclude_unset=True,
         summary="Recommend items for multiple users",
     )
     def batch_recommend(
@@ -1024,7 +1057,9 @@ def make_router(
                             continue
                         aggregate_limit += single.limit
                         try:
-                            raw_results = _resolve_recommend(entry, name, verb, single)
+                            raw_results, fallback = _resolve_recommend(
+                                entry, name, verb, single
+                            )
                             exclude = (
                                 frozenset(single.exclude_items)
                                 if single.exclude_items
@@ -1046,7 +1081,9 @@ def make_router(
                                         name, verb, "dropped", _dr
                                     )
                             results.append(
-                                BatchResultOk(index=idx, status="ok", items=items)
+                                BatchResultOk(
+                                    index=idx, status="ok", items=items, **fallback
+                                )
                             )
                         except _NoUsableUser:
                             results.append(
@@ -1130,6 +1167,7 @@ def make_router(
     @router.post(
         "/recipes/{name}:batch-recommend-related",
         response_model=BatchRecommendResponse,
+        response_model_exclude_unset=True,
         summary="Recommend items related to multiple seed lists",
     )
     def batch_recommend_related(

@@ -138,6 +138,8 @@ class ModelEntry:
     skipped: bool = False
     # Internal watcher state: (mtime_or_etag, sha256_hex)
     _loaded_marker: tuple[Any, str] = field(default_factory=lambda: (None, ""))
+    # The recipe's ``on_unknown_user`` as of the load that built this entry.
+    on_unknown_user: str | None = None
     # v1 additions. The watcher sets loaded_at_unix on every successful
     # (re-)load.  Stays at 0.0 for stub entries that never loaded.
     loaded_at_unix: float = 0.0

@@ -1161,7 +1161,7 @@ def _fetch_data(recipe: Recipe, run_id: str) -> pd.DataFrame:
         # ONLY the interaction source gets this context.  Feature tables
         # (``features.item`` / ``features.user``) legitimately do not carry the
         # interaction columns, so ``training/features.py`` deliberately passes
-        # an empty ``extra``.
+        # only its own ``id_column``.
         ctx = FetchContext(
             recipe_name=recipe.name,
             run_id=run_id,

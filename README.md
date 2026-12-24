@@ -107,8 +107,8 @@ recotem's support matrix on two independent axes.
 x86-64 and `musllinux` x86-64, so **glibc Linux arm64** and **Windows x86-64**
 fall back to the sdist.
 
-*Interpreter*: wheels exist only for **CPython 3.12 and 3.13**, so **3.14**
-falls back to the sdist on *every* platform — including the ones listed as
+*Interpreter*: wheels exist only for **CPython 3.12 and 3.13**, so **3.14 and 3.15**
+fall back to the sdist on *every* platform — including the ones listed as
 covered above. The interpreter axis is not implied by the platform axis.
 
 In either case `pip install "recotem[bprfm]"` and `"recotem[all]"` build the C

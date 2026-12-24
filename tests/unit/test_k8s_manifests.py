@@ -1169,3 +1169,53 @@ def test_both_env_maps_offer_the_same_cap_knobs() -> None:
             "lowers it on serve has nowhere obvious to set it for train -- and "
             "train is the half that produces the warning."
         )
+
+
+def test_example_serve_waits_before_exit_during_a_rolling_update() -> None:
+    """Without a preStop pause a terminating pod still receives new connections."""
+    docs = _load_all_strict((K8S_EXAMPLES / "serve-deployment.yaml").read_text())
+    spec = _by_kind(docs, "Deployment")["spec"]["template"]["spec"]
+    serve = spec["containers"][0]
+    command = serve["lifecycle"]["preStop"]["exec"]["command"]
+    assert command[:2] == ["sh", "-c"]
+    sleep = int(command[2].removeprefix("sleep "))
+    drain = next(
+        int(e["value"]) for e in serve["env"] if e["name"] == "RECOTEM_DRAIN_SECONDS"
+    )
+    assert spec["terminationGracePeriodSeconds"] >= sleep + drain + 5
+
+
+@requires_helm
+def test_network_policy_can_admit_an_ingress_controller_in_another_namespace() -> None:
+    """A bare podSelector only matches pods in the policy's own namespace."""
+    rendered = _helm_template(
+        "networkPolicy.ingressFromPodSelector.app=ingress-nginx",
+        "networkPolicy.ingressFromNamespaceSelector.kubernetes\\.io/metadata\\.name="
+        "ingress-nginx",
+    )
+    policy = _by_kind(_load_all_strict(rendered), "NetworkPolicy")
+
+    assert policy["spec"]["ingress"][0]["from"] == [
+        {
+            "namespaceSelector": {
+                "matchLabels": {"kubernetes.io/metadata.name": "ingress-nginx"}
+            },
+            "podSelector": {"matchLabels": {"app": "ingress-nginx"}},
+        }
+    ]
+
+
+@requires_helm
+def test_network_policy_namespace_selector_alone_admits_that_namespace() -> None:
+    rendered = _helm_template(
+        "networkPolicy.ingressFromNamespaceSelector.team=edge",
+        "networkPolicy.allowKubeletProbes=false",
+    )
+    policy = _by_kind(_load_all_strict(rendered), "NetworkPolicy")
+
+    assert policy["spec"]["ingress"] == [
+        {
+            "from": [{"namespaceSelector": {"matchLabels": {"team": "edge"}}}],
+            "ports": [{"port": 8080, "protocol": "TCP"}],
+        }
+    ]

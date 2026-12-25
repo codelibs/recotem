@@ -95,7 +95,7 @@ def test_unknown_user_gets_items_ranked_by_distinct_users() -> None:
 
 
 def test_fallback_applies_exclude_items_and_metadata() -> None:
-    """``exclude_items`` is a post-filter here as on every other path."""
+    """``exclude_items`` back-fills here as on every other path."""
     client = _client(metadata_index={"i_a": {"title": "Alpha"}, "i_c": {"title": None}})
     r = client.post(
         "/v1/recipes/demo:recommend",
@@ -106,6 +106,7 @@ def test_fallback_applies_exclude_items_and_metadata() -> None:
     assert r.json()["items"] == [
         {"item_id": "i_a", "score": 4.0, "title": "Alpha"},
         {"item_id": "i_c", "score": 2.0, "title": None},
+        {"item_id": "i_d", "score": 1.0},
     ]
 
 
@@ -189,7 +190,7 @@ def test_batch_marks_only_the_elements_that_used_the_fallback() -> None:
     assert known["status"] == "ok"
     assert "fallback" not in known
     assert excluded["fallback"] == "popular"
-    assert _ids(excluded["items"]) == ["i_b"]
+    assert _ids(excluded["items"]) == ["i_b", "i_c"]
     assert "fallback" not in r.json()
 
 

@@ -461,15 +461,10 @@ class IDMappedRecommender:
         training vocabulary; the caller must count them, because an unknown
         category degrades the result silently.
 
-        Client-requested exclusion is deliberately NOT a parameter here.
-        ``serving/routes.py``'s ``_build_items`` post-filters
-        ``exclude_items`` off this list, uniformly for every verb and every
-        case. Accepting it here and passing it down as ``forbidden_item_ids``
-        instead would make the ranker back-fill to a full *cutoff*, so the
-        same ``exclude_items`` request would return MORE items on this path
-        than on the pre-existing ones that only post-filter -- one parameter
-        silently meaning two different things depending on whether features
-        were supplied.
+        Client-requested exclusion is deliberately NOT a parameter here, or on
+        any ranking method: ``serving/routes.py`` asks for a longer *cutoff*
+        and post-filters ``exclude_items`` off the result, one way for every
+        verb and every case.
 
         Raises
         ------
@@ -532,11 +527,8 @@ class IDMappedRecommender:
         Removing the seeds from their own related-items result DOES use
         ``forbidden_item_ids``, so the ranker back-fills around them: a
         client that asked "what goes with i0" should not spend a slot on i0
-        itself. Client-requested exclusion is the opposite and is NOT a
-        parameter here -- ``serving/routes.py``'s ``_build_items``
-        post-filters ``exclude_items`` off this list for every verb, and
-        back-filling it here instead would make ``exclude_items`` mean
-        something different on this path than on the pre-existing ones.
+        itself. Client-requested exclusion is NOT a parameter here -- see
+        ``get_recommendation_for_cold_user``.
 
         This deliberately has DIFFERENT semantics from
         ``get_recommendation_for_new_user``, which runs an iALS cold-user

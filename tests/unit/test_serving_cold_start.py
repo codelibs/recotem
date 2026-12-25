@@ -49,8 +49,9 @@ def _fa_recommender(*, n_threads: int | None = None) -> object:
 
     *n_threads* defaults to irspack's own auto-sizing -- the production
     default, and what every test here that does not assert an exact ranking
-    should use. Pass ``1`` only to make the ranking itself reproducible; see
-    ``stable_ranking_client``.
+    should use. Pass ``1`` only to make the ranking itself reproducible: the
+    threaded solve reduces in whatever order the threads finish, and this
+    catalog has near ties that the jitter reorders.
     """
     from irspack import IALSRecommender
 
@@ -309,33 +310,6 @@ def _toppop_with_feature_state_recommender() -> object:
 def client() -> TestClient:
     registry = ModelRegistry()
     registry.replace("fa", _entry("fa", _fa_recommender()))
-    return TestClient(build_v1_app(registry))
-
-
-@pytest.fixture()
-def stable_ranking_client() -> TestClient:
-    """``client``'s model, but with a reproducible ranking.
-
-    irspack sizes its thread pool automatically, and its cold-start solve
-    reduces in whatever order the threads finish, so two identical calls can
-    return slightly different scores. This fixture's catalog has genuinely
-    near-tied items (measured: ranks 2-4 sit within 1.4e-6 of each other in
-    float32), which that jitter is more than enough to reorder -- measured
-    at 2 distinct top-5 orderings across 50 identical in-process calls, and
-    it reordered ACROSS the cutoff boundary, so the top-5 membership itself
-    changed, not just the order within it. Any test that asserts which items
-    come back is therefore flaky against the default fixture.
-
-    ``n_threads=1`` removes the reduction-order jitter and nothing else: it
-    is the same model, same seed, same scores. Measured deterministic at 200
-    identical calls per case (A, B, and C) vs. the 2 orderings above.
-
-    Use ``client`` for anything that does not pin an exact ranking; this
-    trades irspack's production thread default away for reproducibility, so
-    it earns its keep only where the ranking IS the assertion.
-    """
-    registry = ModelRegistry()
-    registry.replace("fa", _entry("fa", _fa_recommender(n_threads=1)))
     return TestClient(build_v1_app(registry))
 
 
@@ -1569,72 +1543,3 @@ def test_batch_extreme_numerical_item_feature_value_on_related_errors_only_that_
     assert results[0]["status"] == "error"
     assert results[0]["error"]["code"] == "FEATURE_VALUE_UNUSABLE"
     assert results[1]["status"] == "ok", results[1]
-
-
-# ---------------------------------------------------------------------------
-# exclude_items means the same thing in every case
-# ---------------------------------------------------------------------------
-#
-# ``exclude_items`` is post-filtered off the ranker's output
-# (``routes._build_items``) and is never pushed down into the ranker as
-# ``forbidden_item_ids``. It therefore removes items from a page instead of
-# freeing a slot for a replacement: ``limit`` is a ceiling, not a promise.
-# That is what every pre-existing verb has always done, so no cold-start case
-# may read it differently -- otherwise adding ``user_features`` to an
-# otherwise identical request would silently change how many items come back.
-
-_EXCLUDE_ITEMS_CASES = (
-    pytest.param(
-        "recommend",
-        {"user_id": "never_seen", "user_features": {"band": "young"}},
-        id="case-a-cold-user-features-only",
-    ),
-    pytest.param(
-        "recommend-related",
-        {"seed_items": ["i0"], "user_features": {"band": "young"}},
-        id="case-b-known-seed-plus-user-features",
-    ),
-    pytest.param(
-        "recommend-related",
-        {
-            "seed_items": ["brand_new"],
-            "item_features": {"brand_new": {"genre": "action"}},
-        },
-        id="case-c-cold-seed-item-features",
-    ),
-)
-
-
-@pytest.mark.parametrize(("verb", "body"), _EXCLUDE_ITEMS_CASES)
-def test_exclude_items_truncates_and_never_backfills(
-    stable_ranking_client: TestClient, verb: str, body: dict
-) -> None:
-    """Excluding 3 of a case's own top 5 must leave exactly those 5 minus 3.
-
-    The ids to exclude are derived from each case's OWN unexcluded page
-    rather than hardcoded, so the test states the invariant -- "excluding k
-    of your own top-`limit` returns the other `limit - k`, unchanged and in
-    order" -- independently of how any one case happens to rank the catalog.
-
-    Asserting the surviving ids, not just their count, is what separates
-    "post-filtered" from "back-filled": a ranker handed ``forbidden_item_ids``
-    returns a FULL page of 5 whose last 3 entries are items the unexcluded
-    page never contained, which would still satisfy a count-only check the
-    moment someone "fixed" the count by re-ranking.
-
-    Runs on ``stable_ranking_client`` because it compares two separate
-    scoring calls: on the default fixture the ranker's own jitter can change
-    the second call's top 5, which fails this assertion for a reason that
-    has nothing to do with exclusion (see that fixture).
-    """
-    url = f"/v1/recipes/fa:{verb}"
-    baseline = stable_ranking_client.post(url, json={**body, "limit": 5})
-    assert baseline.status_code == 200, baseline.text
-    top5 = [item["item_id"] for item in baseline.json()["items"]]
-    assert len(top5) == 5, "fixture invariant: a 20-item catalog must fill limit=5"
-
-    r = stable_ranking_client.post(
-        url, json={**body, "limit": 5, "exclude_items": top5[:3]}
-    )
-    assert r.status_code == 200, r.text
-    assert [item["item_id"] for item in r.json()["items"]] == top5[3:]

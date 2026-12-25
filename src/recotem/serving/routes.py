@@ -165,6 +165,16 @@ def _candidate_kwargs(
     return {"candidate_items": body.candidate_items}
 
 
+def _ranking_cutoff(body: RecommendRequest | RecommendRelatedRequest) -> int:
+    """How many items to ask the ranker for.
+
+    ``_build_items`` drops ``exclude_items`` afterwards, so asking for that many
+    extra leaves ``limit`` items whenever enough are eligible. A longer cutoff
+    only extends the same ranking, on every path.
+    """
+    return body.limit + len(set(body.exclude_items or ()))
+
+
 def _has_undeclared_columns(state: dict, values: dict[str, Any]) -> bool:
     """True when *values* carries a key the encoder will never read.
 
@@ -291,7 +301,7 @@ def _resolve_recommend(
             raw_results, unknown_columns = (
                 entry.recommender.get_recommendation_for_cold_user(
                     body.user_features,
-                    cutoff=body.limit,
+                    cutoff=_ranking_cutoff(body),
                     **_candidate_kwargs(body),
                 )
             )
@@ -317,7 +327,7 @@ def _resolve_recommend(
     # ("A known `user_id` with `user_features` supplied is not an error.").
     try:
         raw_results = entry.recommender.get_recommendation_for_known_user_id(
-            body.user_id, body.limit, **_candidate_kwargs(body)
+            body.user_id, _ranking_cutoff(body), **_candidate_kwargs(body)
         )
         return raw_results, {}
     except KeyError:
@@ -327,7 +337,7 @@ def _resolve_recommend(
             if entry.on_unknown_user == "popular":
                 _metrics.inc_cold_start_request(name, "popular")
                 popular = entry.recommender.get_popular_items(
-                    body.limit, **_candidate_kwargs(body)
+                    _ranking_cutoff(body), **_candidate_kwargs(body)
                 )
                 return popular, {"fallback": "popular"}
             raise _NoUsableUser(body.user_id) from None
@@ -394,7 +404,7 @@ def _resolve_recommend_related(
                 entry.recommender.get_recommendation_for_cold_seeds(
                     body.seed_items,
                     body.item_features or {},
-                    cutoff=body.limit,
+                    cutoff=_ranking_cutoff(body),
                     **_candidate_kwargs(body),
                 )
             )
@@ -450,7 +460,7 @@ def _resolve_recommend_related(
             raw_results, unknown_columns = (
                 entry.recommender.get_recommendation_for_new_user(
                     body.seed_items,
-                    cutoff=body.limit,
+                    cutoff=_ranking_cutoff(body),
                     user_features=body.user_features,
                     **_candidate_kwargs(body),
                 )
@@ -480,7 +490,7 @@ def _resolve_recommend_related(
     # path -- unchanged so existing clients see no behavior change.
     try:
         raw_results = entry.recommender.get_recommendation_for_new_user(
-            body.seed_items, body.limit, **_candidate_kwargs(body)
+            body.seed_items, _ranking_cutoff(body), **_candidate_kwargs(body)
         )
     except NotImplementedError:
         raise _RelatedUnsupported(_related_unsupported_message(entry)) from None
@@ -575,6 +585,7 @@ def make_router(
     def _build_items(
         raw_results: list[tuple[str, float]],
         exclude: frozenset[str],
+        limit: int,
         meta_index: dict[str, Any] | None,
         recipe_name: str = "",
         verb: str = "",
@@ -588,9 +599,8 @@ def make_router(
         items: list[RecommendItem] = []
         fallback_count = 0
         dropped_count = 0
-        for item_id, score in raw_results:
-            if item_id in exclude:
-                continue
+        eligible = [pair for pair in raw_results if pair[0] not in exclude]
+        for item_id, score in eligible[:limit]:
             fields: dict[str, Any] = {}
             if meta_index is not None:
                 fields.update(meta_index.get(item_id, {}))
@@ -845,7 +855,12 @@ def make_router(
                 )
                 items = _apply_build_items_degraded(
                     _build_items(
-                        raw_results, exclude, entry.metadata_index, name, verb
+                        raw_results,
+                        exclude,
+                        body.limit,
+                        entry.metadata_index,
+                        name,
+                        verb,
                     ),
                     response,
                     name,
@@ -964,7 +979,12 @@ def make_router(
                 )
                 items = _apply_build_items_degraded(
                     _build_items(
-                        raw_results, exclude, entry.metadata_index, name, verb
+                        raw_results,
+                        exclude,
+                        body.limit,
+                        entry.metadata_index,
+                        name,
+                        verb,
                     ),
                     response,
                     name,
@@ -1069,7 +1089,7 @@ def make_router(
                                 entry.metadata_index if body.include_metadata else None
                             )
                             items, _fb, _dr = _build_items(
-                                raw_results, exclude, meta, name, verb
+                                raw_results, exclude, single.limit, meta, name, verb
                             )
                             if _fb + _dr > 0:
                                 if _fb:
@@ -1266,7 +1286,7 @@ def make_router(
                                 entry.metadata_index if body.include_metadata else None
                             )
                             items, _fb, _dr = _build_items(
-                                raw_results, exclude, meta, name, verb
+                                raw_results, exclude, single.limit, meta, name, verb
                             )
                             if _fb + _dr > 0:
                                 if _fb:

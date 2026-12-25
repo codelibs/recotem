@@ -133,6 +133,8 @@ See `https://recotem.org/2.2/docs/recipe-reference.html` for the full schema. Hi
 
 The request field `candidate_items` (all four verbs) is an allow-list passed to
 irspack's ranker as `allowed_item_ids`; a new ranking path must pass it too.
+`exclude_items` is post-filtered in `serving/routes.py`, so a new ranking path
+must take `_ranking_cutoff(body)` as its cutoff to be back-filled.
 
 ## Artifact format
 

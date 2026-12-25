@@ -413,20 +413,12 @@ def test_cold_user_reports_unknown_category(fa_model: object) -> None:
 
 
 def test_cold_start_methods_take_no_exclude_items_parameter() -> None:
-    """Client-requested exclusion is the router's post-filter, never a
-    ranker argument.
+    """Client-requested exclusion is the router's job, never a ranker
+    argument: it lengthens the cutoff and post-filters, one way for every path.
 
-    These two methods used to accept ``exclude_items`` and pass it to
-    irspack as ``forbidden_item_ids``, which makes the ranker BACK-FILL to a
-    full ``cutoff``. Every pre-existing path instead post-filters in
-    ``routes._build_items``, which truncates -- so the same
-    ``exclude_items`` request returned a full page here and a short one
-    everywhere else, and merely adding ``user_features`` to a request
-    changed how many items came back.
-    ``tests/unit/test_serving_cold_start.py``'s
-    ``test_exclude_items_truncates_and_never_backfills`` proves the three
-    cold-start cases now agree end-to-end; this pins the signature, because
-    that test cannot see a re-added parameter that nothing happens to pass.
+    ``tests/unit/test_v1_exclude_items.py`` proves the paths agree end-to-end;
+    this pins the signature, because that test cannot see a re-added parameter
+    that nothing happens to pass.
     """
     import inspect
 
@@ -438,7 +430,7 @@ def test_cold_start_methods_take_no_exclude_items_parameter() -> None:
     ):
         assert "exclude_items" not in inspect.signature(method).parameters, (
             f"{method.__name__} must not take exclude_items: exclusion "
-            "post-filters in routes._build_items so limit stays a ceiling"
+            "is applied by serving/routes.py for every path"
         )
 
 

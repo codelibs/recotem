@@ -67,6 +67,17 @@ def _assert_storage_api_capability() -> None:
     )
 
 
+def _format_bytes(count: int) -> str:
+    """``12.3 GiB (13207024435 bytes)``: readable, and comparable with the recipe."""
+    if count < 1024:
+        return f"{count} bytes"
+    size, units = count / 1024, ["KiB", "MiB", "GiB", "TiB"]
+    while size >= 1024 and len(units) > 1:
+        size /= 1024
+        units.pop(0)
+    return f"{size:.1f} {units[0]} ({count} bytes)"
+
+
 def _result_limits() -> dict[str, Any]:
     """Arguments that bound one BigQuery wait; empty when unset.
 
@@ -148,6 +159,9 @@ class BigQuerySource:
     no_expand_fields: ClassVar[frozenset[str]] = frozenset(
         {"query", "query_parameters"}
     )
+
+    # Set by ``probe()``; ``None`` when BigQuery reports no estimate.
+    _estimated_bytes: int | None = None
 
     def __init__(self, config: BigQueryConfig) -> None:
         try:
@@ -237,7 +251,7 @@ class BigQuerySource:
             job_config.query_parameters = self._build_query_parameters()
 
         try:
-            client.query(cfg.query, job_config=job_config, **_query_limits())
+            job = client.query(cfg.query, job_config=job_config, **_query_limits())
         except GoogleAPICallError as exc:
             raise DataSourceError(f"BigQuery dry-run failed: {exc}") from exc
         except (MemoryError, RecursionError):
@@ -246,6 +260,27 @@ class BigQuerySource:
             raise DataSourceError(
                 f"Unexpected error during BigQuery dry-run: {exc}"
             ) from exc
+        self._estimated_bytes = job.total_bytes_processed
+
+    def probe_report(self, where: str) -> list[str]:
+        """Return the lines ``recotem validate`` prints after :meth:`probe`.
+
+        *where* is the recipe key of this source, e.g. ``features.item.source``.
+        The limit is compared here: the dry run is submitted without
+        ``maximum_bytes_billed``, so it cannot fail on it.
+        """
+        estimate = self._estimated_bytes
+        if estimate is None:
+            return [f"Estimated bytes processed: not reported by BigQuery [{where}]"]
+        lines = [f"Estimated bytes processed: {_format_bytes(estimate)} [{where}]"]
+        limit = self._config.maximum_bytes_billed
+        if limit is not None and estimate > limit:
+            lines.append(
+                f"WARNING: the estimate is over {where}.maximum_bytes_billed "
+                f"({_format_bytes(limit)}); BigQuery is likely to refuse this "
+                f"query during `recotem train` [{where}]"
+            )
+        return lines
 
     def _download_via_rest(self, query_job: Any) -> pd.DataFrame:
         """Re-download the finished job's rows over the REST API.

@@ -187,6 +187,25 @@ See [`examples/quickstart/recipe.yaml`](examples/quickstart/recipe.yaml)
 for the source of truth and
 [Recipe reference](https://recotem.org/2.2/docs/recipe-reference.html) for the full schema.
 
+### Start from your own CSV
+
+`recotem init` writes a starter recipe for a local CSV of user-item
+interactions with a header row. Run it from the directory you will train in:
+
+```bash
+recotem init purchases.csv       # writes recipe.yaml
+recotem keygen --type signing    # export the env_entry line it prints
+recotem validate recipe.yaml
+recotem train recipe.yaml
+recotem serve --recipes .
+```
+
+The user, item and optional time columns are picked by common names
+(`user_id`, `item_id`, `timestamp`, ...); name them with `--user-column`,
+`--item-column` and `--time-column` otherwise. `--output` sets the recipe path,
+and an existing file is only replaced with `--force`. `serve` loads every
+`*.yaml` in `--recipes`, so keep other YAML files out of that directory.
+
 ### Which env var is needed where?
 
 | Variable | Required by | Purpose |

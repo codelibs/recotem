@@ -1,12 +1,14 @@
-"""IDs from a column pandas widened to float must still read as integers.
+"""Numeric ids are spelled like integers, whatever source they come from.
 
-One null in an int64 column makes pandas load it as float64, so a plain
-``astype(str)`` turns every id into ``"1.0"``: training succeeds and every
-known user is then unknown at serving time.
+A float or decimal id column (a null widening int64, a SQL or BigQuery NUMERIC)
+would otherwise be stored as ``"1.0"`` or ``"507.000000000"``: training succeeds
+and no id a client sends matches.  Interactions, feature tables and item
+metadata share one function so that they keep matching each other.
 """
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,10 +26,17 @@ from recotem.training.pipeline import _cleanse
 @pytest.mark.parametrize(
     ("values", "expected"),
     [
-        (pd.Series([1.0, 2.0]), ["1.0", "2.0"]),
+        (pd.Series([1.0, 2.0]), ["1", "2"]),
+        (pd.Series([-7.0, -0.0]), ["-7", "0"]),
+        (pd.Series([Decimal("507.000000000"), None]), ["507", None]),
+        (pd.Series([Decimal("1.500000000"), Decimal("100")]), ["1.5", "100"]),
+        (
+            pd.Series([Decimal("1234567890123456789012345678901.000000000")]),
+            ["1234567890123456789012345678901"],
+        ),
         (pd.Series([1.0, None]), ["1", None]),
         (pd.Series([1.0, 2, None], dtype=object), ["1", "2", None]),
-        (pd.Series([1.5, 2.0, None]), ["1.5", "2.0", None]),
+        (pd.Series([1.5, 2.0, None]), ["1.5", "2", None]),
         (pd.Series([1, 2]), ["1", "2"]),
         (pd.Series(["1.0", "007"]), ["1.0", "007"]),
         (pd.Series([], dtype="float64"), []),
@@ -43,7 +52,9 @@ def test_ids_to_str(values: pd.Series, expected: list[str]) -> None:
 def test_a_rewrite_is_logged_and_an_untouched_column_is_not() -> None:
     with structlog.testing.capture_logs() as logs:
         ids_to_str(pd.Series([1.0, None], name="user_id"))
-        ids_to_str(pd.Series([1.0, 2.0], name="item_id"))
+        ids_to_str(pd.Series([1.5, 2.5], name="item_id"))
+        ids_to_str(pd.Series([1, 2], name="int_id"))
+        ids_to_str(pd.Series(["1.0"], name="text_id"))
 
     assert [(e["event"], e["column"]) for e in logs] == [
         ("id_column_rewritten_as_integers", "user_id")
@@ -101,4 +112,42 @@ def test_feature_table_with_a_null_id_keys_on_integers(tmp_path: Path) -> None:
 
     _state, frame = _fetch_side(side, which="item", recipe_name="r", run_id="t")
 
+    assert frame.index.tolist() == ["10", "20"]
+
+
+def test_floats_too_large_to_be_exact_are_left_and_reported() -> None:
+    """Per value, so one id's spelling never depends on the other rows."""
+    with structlog.testing.capture_logs() as logs:
+        result = ids_to_str(pd.Series([float(2**53), 507.0], name="item_id"))
+
+    assert result.tolist() == ["9007199254740992.0", "507"]
+    assert [e["event"] for e in logs] == [
+        "id_column_precision_lost",
+        "id_column_rewritten_as_integers",
+    ]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[10.0, 20.0], [Decimal("10.000000000"), Decimal("20.000000000")]],
+    ids=["float", "decimal"],
+)
+def test_parquet_side_tables_key_on_integers(tmp_path: Path, values: list) -> None:
+    path = tmp_path / "side.parquet"
+    pd.DataFrame({"item_id": values, "genre": ["a", "b"]}).to_parquet(path)
+    config = SimpleNamespace(
+        type="parquet", path=str(path), item_id_column="item_id", sha256=None
+    )
+    side = FeatureSideConfig.model_validate(
+        {
+            "source": {"type": "parquet", "path": str(path)},
+            "id_column": "item_id",
+            "columns": [{"name": "genre", "encoding": "categorical"}],
+        }
+    )
+
+    metadata = load_item_metadata(config, ["genre"])
+    _state, frame = _fetch_side(side, which="item", recipe_name="r", run_id="t")
+
+    assert metadata.index.tolist() == ["10", "20"]
     assert frame.index.tolist() == ["10", "20"]

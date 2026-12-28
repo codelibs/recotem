@@ -13,6 +13,7 @@ All domain errors are subclasses of ``TrainingError`` (exit 4), except for
 from __future__ import annotations
 
 import copy
+import re
 import urllib.parse
 import uuid
 from collections.abc import Callable
@@ -732,6 +733,15 @@ _CREDENTIAL_ERROR_NAMES: frozenset[str] = frozenset(
     }
 )
 
+# gcsfs >= 2026.12.0 first asks for the bucket's type over gRPC, where a token
+# request that google.auth could not complete arrives as a 503 that quotes it.
+# The OAuth 2.0 error code (RFC 6749 section 5.2) tells a refused credential from
+# a token endpoint that is only failing or unreachable.
+_REFUSED_TOKEN_OVER_GRPC = re.compile(
+    r"Getting metadata from plugin failed with error: "
+    r"\('(?:invalid_grant|invalid_client|unauthorized_client|invalid_scope)\b"
+)
+
 # Destination failures: the bucket/container is absent, or the credentials
 # resolved fine and were then refused.  Matched the same way and for the same
 # reason as ``_CREDENTIAL_ERROR_NAMES``; the stdlib ``FileNotFoundError`` /
@@ -941,7 +951,9 @@ def _artifact_write_credentials_error(
     remote = _is_remote_output(output_path)
     while cur is not None and id(cur) not in seen:
         seen.add(id(cur))
-        if type(cur).__name__ in _CREDENTIAL_ERROR_NAMES:
+        if type(cur).__name__ in _CREDENTIAL_ERROR_NAMES or (
+            remote and _REFUSED_TOKEN_OVER_GRPC.search(str(cur))
+        ):
             return TrainingError(
                 f"could not authenticate to write the artifact to "
                 f"{output_path!r}: {type(cur).__name__}: "

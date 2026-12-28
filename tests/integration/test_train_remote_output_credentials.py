@@ -438,3 +438,53 @@ def test_short_write_error_detail_is_preserved_verbatim() -> None:
     assert err is not None
     assert "The specified bucket does not exist" in str(err)
     assert "…" not in str(err)
+
+
+# ---------------------------------------------------------------------------
+# gcsfs 2026.12.0 asks for the bucket's type over gRPC before it writes.  A
+# token request refused there leaves no google.auth ``RefreshError`` in the
+# chain: it arrives as a 503 that quotes it.
+# ---------------------------------------------------------------------------
+
+
+def _grpc_token_failure(reason: str) -> Exception:
+    """Shape of ``api_core`` ``RetryError`` <- ``ServiceUnavailable`` from gRPC."""
+
+    class ServiceUnavailable(Exception):
+        code = 503
+
+    class RetryError(Exception):
+        pass
+
+    detail = f"503 Getting metadata from plugin failed with error: {reason}"
+    outer = RetryError(f"Timeout of 60.0s exceeded, last exception: {detail}")
+    outer.__cause__ = ServiceUnavailable(detail)
+    return outer
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "('invalid_grant: Invalid JWT Signature.', {'error': 'invalid_grant'})",
+        "('invalid_client: The OAuth client was not found.', "
+        "{'error': 'invalid_client'})",
+    ],
+)
+def test_gcs_refused_key_over_grpc_is_a_config_error(reason) -> None:
+    err = _classify(_grpc_token_failure(reason), "gs://some-bucket/model.recotem")
+    assert err is not None, "the refused GCS key was left unclassified (exit 1)"
+    assert err.code == "artifact_write_credentials"
+    assert _map_exception_to_exit(err) == _EXIT_CONFIG
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "Service Unavailable",
+        "HTTPConnectionPool(host='oauth2.googleapis.com', port=443): "
+        "Max retries exceeded with url: /token",
+    ],
+)
+def test_gcs_token_endpoint_outage_over_grpc_stays_unclassified(reason) -> None:
+    """The same 503 wrapper around an outage must keep exiting 1."""
+    assert _classify(_grpc_token_failure(reason), "gs://b/m") is None

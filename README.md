@@ -125,7 +125,9 @@ which compiles `lightfm-next` in its build stage.
 Use the Docker image (which is glibc-based) on all three.
 
 A multi-arch Docker image (`linux/amd64`, `linux/arm64`) is published to
-`ghcr.io/codelibs/recotem`.
+`ghcr.io/codelibs/recotem`. It sets `GCSFS_NO_TELEMETRY=true`, so gcsfs adds no
+usage header to its Cloud Storage requests; run with `-e GCSFS_NO_TELEMETRY=false`
+to send it.
 
 ## Quickstart
 

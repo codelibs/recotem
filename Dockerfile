@@ -175,6 +175,11 @@ COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH" \
     VIRTUAL_ENV="/opt/venv"
 
+# gcsfs 2026.12.0 and later adds a usage header (X-Goog-Storage-Gcsfs-Features)
+# to its Cloud Storage requests unless this is set.  The image opts out; run with
+# `-e GCSFS_NO_TELEMETRY=false` to send it.
+ENV GCSFS_NO_TELEMETRY="true"
+
 # Default data directories.  Operators bind-mount recipes and artifacts.
 #
 # /workspace/artifacts is pre-created (not just /artifacts) because compose.yaml

@@ -441,9 +441,9 @@ def test_short_write_error_detail_is_preserved_verbatim() -> None:
 
 
 # ---------------------------------------------------------------------------
-# gcsfs 2026.12.0 asks for the bucket's type over gRPC before it writes.  A
-# token request refused there leaves no google.auth ``RefreshError`` in the
-# chain: it arrives as a 503 that quotes it.
+# gcsfs asks for the bucket's type over gRPC before it writes, and from 2026.12.0
+# raises what that call fails with.  A token request refused there leaves no
+# google.auth ``RefreshError`` in the chain: it arrives as a 503 that quotes it.
 # ---------------------------------------------------------------------------
 
 
@@ -468,6 +468,14 @@ def _grpc_token_failure(reason: str) -> Exception:
         "('invalid_grant: Invalid JWT Signature.', {'error': 'invalid_grant'})",
         "('invalid_client: The OAuth client was not found.', "
         "{'error': 'invalid_client'})",
+        # an apostrophe in the description makes Python quote with "
+        "(\"invalid_grant: The key isn't valid.\", {'error': 'invalid_grant'})",
+        # GKE / GCE: the metadata server refuses the token (no Workload Identity
+        # binding, or no service account attached)
+        '("Failed to retrieve http://metadata.google.internal/computeMetadata/v1/'
+        "instance/service-accounts/default/token from the Google Compute Engine "
+        "metadata service. Status: 403 Response:\\nb'Permission denied'\", "
+        "<google.auth.transport.requests._Response object>)",
     ],
 )
 def test_gcs_refused_key_over_grpc_is_a_config_error(reason) -> None:
@@ -483,6 +491,10 @@ def test_gcs_refused_key_over_grpc_is_a_config_error(reason) -> None:
         "Service Unavailable",
         "HTTPConnectionPool(host='oauth2.googleapis.com', port=443): "
         "Max retries exceeded with url: /token",
+        "('Failed to retrieve http://metadata.google.internal/computeMetadata/v1/"
+        "instance/service-accounts/default/token from the Google Compute Engine "
+        "metadata service. Compute Engine Metadata server unavailable. "
+        "Response status: 503',)",
     ],
 )
 def test_gcs_token_endpoint_outage_over_grpc_stays_unclassified(reason) -> None:

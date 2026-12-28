@@ -733,13 +733,17 @@ _CREDENTIAL_ERROR_NAMES: frozenset[str] = frozenset(
     }
 )
 
-# gcsfs >= 2026.12.0 first asks for the bucket's type over gRPC, where a token
-# request that google.auth could not complete arrives as a 503 that quotes it.
-# The OAuth 2.0 error code (RFC 6749 section 5.2) tells a refused credential from
-# a token endpoint that is only failing or unreachable.
+# gcsfs asks for the bucket's type over gRPC first, and from 2026.12.0 raises what
+# that call fails with.  A token request that google.auth could not complete
+# arrives there as a 503 that quotes it, so only the quoted text tells a refused
+# credential from a token source that is failing or unreachable: the OAuth 2.0
+# error code (RFC 6749 section 5.2) for a key, the HTTP status for the GKE / GCE
+# metadata server.
 _REFUSED_TOKEN_OVER_GRPC = re.compile(
-    r"Getting metadata from plugin failed with error: "
-    r"\('(?:invalid_grant|invalid_client|unauthorized_client|invalid_scope)\b"
+    r"Getting metadata from plugin failed with error: \(['\"]"
+    r"(?:(?:invalid_grant|invalid_client|unauthorized_client|invalid_scope)\b"
+    r"|Failed to retrieve \S+ from the Google Compute Engine metadata service\. "
+    r"Status: (?:401|403|404)\b)"
 )
 
 # Destination failures: the bucket/container is absent, or the credentials

@@ -45,7 +45,7 @@ _HEADER = """\
 # Starter recipe written by `recotem init`.
 # Relative paths are resolved from the directory `recotem train` runs in,
 # not from the directory this file is in.
-# All fields: https://recotem.org/2.2/docs/recipe-reference.html
+# All fields: https://recotem.org/2.3/docs/recipe-reference.html
 """
 
 

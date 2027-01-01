@@ -48,8 +48,8 @@ moving parts to a recipe file and a binary artifact:
 - Hyperparameter search across irspack algorithms via Optuna
 - Feature-aware iALS: attach item/user side features (categorical / numerical / multi_label) via a `features:` recipe block
 - Cold-start serving: recommend for unknown users and unseen seed items from their attributes alone via `user_features` / `item_features`
-- Interaction weights: weigh a purchase above a view with [`schema.weight_column`](https://recotem.org/2.2/docs/recipe-reference.html#interaction-weights)
-- Serving options: [popular items for unknown users](https://recotem.org/2.2/docs/serving-api.html#popular-items-for-unknown-users) (`on_unknown_user: popular`), and [`candidate_items`](https://recotem.org/2.2/docs/serving-api.html#candidate-items) to restrict what may be returned (e.g. in stock only)
+- Interaction weights: weigh a purchase above a view with [`schema.weight_column`](https://recotem.org/2.3/docs/recipe-reference.html#interaction-weights)
+- Serving options: [popular items for unknown users](https://recotem.org/2.3/docs/serving-api.html#popular-items-for-unknown-users) (`on_unknown_user: popular`), and [`candidate_items`](https://recotem.org/2.3/docs/serving-api.html#candidate-items) to restrict what may be returned (e.g. in stock only)
 - Pluggable data sources (built-in: CSV / Parquet / BigQuery / SQL; extend via Python entry points)
 - HMAC-signed artifacts with multi-key rotation and a deterministic
   FQCN allow-list at deserialization time
@@ -61,8 +61,8 @@ moving parts to a recipe file and a binary artifact:
 ## Data Sources
 
 - **CSV / Parquet** — local files or any fsspec-reachable URL (S3, GCS, Azure, HTTPS).
-- **BigQuery** — SQL queries with Storage Read API support and an optional [cost cap](https://recotem.org/2.2/docs/data-sources/bigquery.html#cost-and-time-limits).
-- **SQL** (PostgreSQL / MySQL / MariaDB / SQLite) — via SQLAlchemy 2. See [SQL data sources](https://recotem.org/2.2/docs/data-sources/sql.html).
+- **BigQuery** — SQL queries with Storage Read API support and an optional [cost cap](https://recotem.org/2.3/docs/data-sources/bigquery.html#cost-and-time-limits).
+- **SQL** (PostgreSQL / MySQL / MariaDB / SQLite) — via SQLAlchemy 2. See [SQL data sources](https://recotem.org/2.3/docs/data-sources/sql.html).
 - **Custom plugins** — implement the `DataSource` Protocol and register via `recotem.datasources` entry-points.
 
 ## Install
@@ -187,7 +187,7 @@ trains TopPop, so the scores above are raw interaction counts.
 The recipe itself is 11 lines — every other field has a sensible default.
 See [`examples/quickstart/recipe.yaml`](examples/quickstart/recipe.yaml)
 for the source of truth and
-[Recipe reference](https://recotem.org/2.2/docs/recipe-reference.html) for the full schema.
+[Recipe reference](https://recotem.org/2.3/docs/recipe-reference.html) for the full schema.
 
 ### Start from your own CSV
 
@@ -244,13 +244,13 @@ on file mtime.
 
 Full documentation site: **[recotem.org](https://recotem.org)**.
 
-- [Getting started](https://recotem.org/2.2/guide/) — Docker Compose / pip walkthrough end-to-end
-- [Recipe reference](https://recotem.org/2.2/docs/recipe-reference.html) — every field documented
-- [API reference](https://recotem.org/2.2/docs/serving-api.html) — `/v1` endpoints and the request/response shape of every inference verb, including the batch ones
-- [Operations](https://recotem.org/2.2/docs/operations.html) — key rotation, sizing, troubleshooting
-- [Security](https://recotem.org/2.2/docs/security.html) — threat model, IAM scopes, secrets handling
-- [Plugin authoring](https://recotem.org/2.2/docs/plugin-authoring.html) — write a custom data source
-- [Documentation index](https://recotem.org/2.2/docs/)
+- [Getting started](https://recotem.org/2.3/guide/) — Docker Compose / pip walkthrough end-to-end
+- [Recipe reference](https://recotem.org/2.3/docs/recipe-reference.html) — every field documented
+- [API reference](https://recotem.org/2.3/docs/serving-api.html) — `/v1` endpoints and the request/response shape of every inference verb, including the batch ones
+- [Operations](https://recotem.org/2.3/docs/operations.html) — key rotation, sizing, troubleshooting
+- [Security](https://recotem.org/2.3/docs/security.html) — threat model, IAM scopes, secrets handling
+- [Plugin authoring](https://recotem.org/2.3/docs/plugin-authoring.html) — write a custom data source
+- [Documentation index](https://recotem.org/2.3/docs/)
 
 ## Contributing
 

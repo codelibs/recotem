@@ -248,7 +248,7 @@ def init(
         f"  recotem train {_shell(output)}",
         f"  recotem serve --recipes {_shell(output.parent)}",
         "",
-        "Guide: https://recotem.org/2.2/guide/",
+        "Guide: https://recotem.org/2.3/guide/",
     ]
     for line in lines:
         typer.echo(escape_control_chars(line))
